@@ -61,6 +61,10 @@ fn admin_routes() -> Router<AppState> {
         .route("/artworks/:id", get(handlers::admin::get_artwork))
         .route("/artworks/:id", put(handlers::admin::update_artwork))
         .route("/artworks/:id", delete(handlers::admin::delete_artwork))
+        .route(
+            "/artworks/:id/publish",
+            post(handlers::admin::toggle_artwork_publish),
+        )
         // Events
         .route("/events", get(handlers::admin::list_events))
         .route("/events", post(handlers::admin::create_event))

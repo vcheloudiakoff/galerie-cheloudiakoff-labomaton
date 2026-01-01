@@ -760,6 +760,41 @@ pub async fn delete_artwork(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+pub async fn toggle_artwork_publish(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Artwork>> {
+    let current = sqlx::query_as::<_, Artwork>("SELECT * FROM artworks WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Artwork not found".to_string()))?;
+
+    let now = Utc::now();
+    let (new_published, published_at) = if current.published {
+        (false, None)
+    } else {
+        (true, Some(now))
+    };
+
+    let artwork = sqlx::query_as::<_, Artwork>(
+        r#"
+        UPDATE artworks
+        SET published = $2, published_at = $3, updated_at = $4
+        WHERE id = $1
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(new_published)
+    .bind(published_at)
+    .bind(now)
+    .fetch_one(&state.db)
+    .await?;
+
+    Ok(Json(artwork))
+}
+
 // ============ EVENTS ============
 
 pub async fn list_events(

@@ -200,6 +200,9 @@ export const adminApi = {
   deleteArtwork: (id: string) =>
     request<{ success: boolean }>(`/admin/artworks/${id}`, { method: 'DELETE' }),
 
+  toggleArtworkPublish: (id: string) =>
+    request<ArtworkWithMedia>(`/admin/artworks/${id}/publish`, { method: 'POST' }),
+
   // Editions
   listEditions: (search?: string, page = 1, perPage = 20) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })

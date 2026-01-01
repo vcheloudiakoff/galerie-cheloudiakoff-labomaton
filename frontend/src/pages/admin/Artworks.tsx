@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { Plus, Search, Pencil, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, Eye, EyeOff, Images, Upload, X, Check } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,7 @@ export function AdminArtworks() {
   const [filterArtistId, setFilterArtistId] = useState('')
   const [editing, setEditing] = useState<ArtworkWithMedia | null>(null)
   const [creating, setCreating] = useState(false)
+  const [batchMode, setBatchMode] = useState(false)
 
   const loadArtworks = () => {
     setLoading(true)
@@ -64,6 +65,21 @@ export function AdminArtworks() {
     }
   }
 
+  const handleBatchCreate = async () => {
+    // Reload all artworks to get complete data
+    loadArtworks()
+    setBatchMode(false)
+  }
+
+  const handleTogglePublish = async (artwork: ArtworkWithMedia) => {
+    try {
+      const updated = await adminApi.toggleArtworkPublish(artwork.id)
+      setArtworks(artworks.map(a => a.id === updated.id ? { ...a, published: updated.published, published_at: updated.published_at } : a))
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
   return (
     <>
       <Helmet>
@@ -73,10 +89,16 @@ export function AdminArtworks() {
       <div>
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-bold">Oeuvres</h1>
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            Nouvelle
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setBatchMode(true)}>
+              <Images className="h-4 w-4 mr-2" />
+              Creation en lot
+            </Button>
+            <Button onClick={() => setCreating(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Nouvelle
+            </Button>
+          </div>
         </div>
 
         <div className="flex gap-4 mb-6">
@@ -100,6 +122,14 @@ export function AdminArtworks() {
             ))}
           </select>
         </div>
+
+        {batchMode && (
+          <BatchArtworkCreator
+            artists={artists}
+            onComplete={() => handleBatchCreate()}
+            onCancel={() => setBatchMode(false)}
+          />
+        )}
 
         {(creating || editing) && (
           <ArtworkForm
@@ -150,11 +180,18 @@ export function AdminArtworks() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {artwork.published ? (
-                    <Eye className="h-4 w-4 text-green-500" />
-                  ) : (
-                    <EyeOff className="h-4 w-4 text-muted-foreground" />
-                  )}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleTogglePublish(artwork)}
+                    title={artwork.published ? 'Depublier' : 'Publier'}
+                  >
+                    {artwork.published ? (
+                      <Eye className="h-4 w-4 text-green-500" />
+                    ) : (
+                      <EyeOff className="h-4 w-4 text-muted-foreground" />
+                    )}
+                  </Button>
                   <Button
                     variant="ghost"
                     size="icon"
@@ -323,6 +360,277 @@ function ArtworkForm({
             </Button>
           </div>
         </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+// Batch artwork creation component
+function BatchArtworkCreator({
+  artists,
+  onComplete,
+  onCancel,
+}: {
+  artists: ArtistWithPortrait[]
+  onComplete: () => void
+  onCancel: () => void
+}) {
+  const [artistId, setArtistId] = useState('')
+  const [media, setMedia] = useState<Media[]>([])
+  const [selectedMedia, setSelectedMedia] = useState<string[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [titles, setTitles] = useState<Record<string, string>>({})
+  const [step, setStep] = useState<'select' | 'edit'>('select')
+
+  const handleArtistChange = (newArtistId: string) => {
+    setArtistId(newArtistId)
+    setSelectedMedia([])
+    if (newArtistId) {
+      adminApi.listMedia(1, 500, undefined, newArtistId).then(setMedia).catch(console.error)
+    } else {
+      setMedia([])
+    }
+  }
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files?.length || !artistId) return
+
+    setUploading(true)
+    try {
+      const uploaded: Media[] = []
+      for (const file of Array.from(files)) {
+        const m = await adminApi.uploadMedia(file, undefined, undefined, undefined, artistId)
+        uploaded.push(m)
+      }
+      setMedia([...uploaded, ...media])
+      setSelectedMedia([...selectedMedia, ...uploaded.map(m => m.id)])
+    } catch (error) {
+      console.error(error)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const toggleSelect = (id: string) => {
+    setSelectedMedia(prev =>
+      prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]
+    )
+  }
+
+  const selectAll = () => {
+    setSelectedMedia(media.map(m => m.id))
+  }
+
+  const clearSelection = () => {
+    setSelectedMedia([])
+  }
+
+  const proceedToEdit = () => {
+    // Generate default titles from filenames
+    const defaultTitles: Record<string, string> = {}
+    for (const id of selectedMedia) {
+      const m = media.find(x => x.id === id)
+      if (m) {
+        // Remove extension and UUID prefix if present
+        let title = m.filename.replace(/\.[^/.]+$/, '')
+        // If filename looks like a UUID, use "Sans titre"
+        if (/^[0-9a-f-]{36}$/i.test(title)) {
+          title = 'Sans titre'
+        }
+        defaultTitles[id] = title
+      }
+    }
+    setTitles(defaultTitles)
+    setStep('edit')
+  }
+
+  const handleCreate = async () => {
+    if (!artistId || selectedMedia.length === 0) return
+
+    setCreating(true)
+    try {
+      for (const mediaId of selectedMedia) {
+        await adminApi.createArtwork({
+          artist_id: artistId,
+          title: titles[mediaId] || 'Sans titre',
+          published: false,
+          media_ids: [mediaId],
+        })
+      }
+      onComplete()
+    } catch (error) {
+      console.error(error)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const selectedArtist = artists.find(a => a.id === artistId)
+
+  return (
+    <Card className="mb-6">
+      <CardHeader>
+        <CardTitle>Creation en lot</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {step === 'select' ? (
+          <div className="space-y-4">
+            {/* Artist selection */}
+            <div className="space-y-2">
+              <Label>1. Selectionnez l'artiste *</Label>
+              <select
+                value={artistId}
+                onChange={(e) => handleArtistChange(e.target.value)}
+                className="w-full h-10 rounded-md border border-input bg-background px-3"
+              >
+                <option value="">Choisir un artiste...</option>
+                {artists.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {artistId && (
+              <>
+                {/* Upload zone */}
+                <div className="space-y-2">
+                  <Label>2. Uploadez ou selectionnez des images</Label>
+                  <div className="flex gap-2 mb-3">
+                    <label className="cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleUpload}
+                        className="hidden"
+                        disabled={uploading}
+                      />
+                      <div className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors">
+                        <Upload className="h-4 w-4" />
+                        <span>{uploading ? 'Upload...' : 'Uploader des images'}</span>
+                      </div>
+                    </label>
+                    {media.length > 0 && (
+                      <>
+                        <Button type="button" variant="outline" onClick={selectAll}>
+                          Tout selectionner ({media.length})
+                        </Button>
+                        {selectedMedia.length > 0 && (
+                          <Button type="button" variant="outline" onClick={clearSelection}>
+                            Effacer
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Media grid */}
+                  {media.length === 0 ? (
+                    <p className="text-muted-foreground text-center py-8 border rounded-lg">
+                      Aucune image pour {selectedArtist?.name}. Uploadez des images ci-dessus.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-6 gap-2 max-h-[400px] overflow-y-auto p-2 border rounded-lg">
+                      {media.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => toggleSelect(m.id)}
+                          className={`relative aspect-square rounded-lg overflow-hidden border-2 transition-all ${
+                            selectedMedia.includes(m.id)
+                              ? 'border-primary ring-2 ring-primary ring-offset-1'
+                              : 'border-transparent hover:border-muted-foreground/50'
+                          }`}
+                        >
+                          <img
+                            src={m.url}
+                            alt={m.alt || m.filename}
+                            className="w-full h-full object-cover"
+                          />
+                          {selectedMedia.includes(m.id) && (
+                            <div className="absolute inset-0 bg-primary/20 flex items-center justify-center">
+                              <Check className="h-6 w-6 text-primary" />
+                            </div>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="flex gap-2 pt-4 border-t">
+              <Button
+                type="button"
+                onClick={proceedToEdit}
+                disabled={selectedMedia.length === 0}
+              >
+                Continuer ({selectedMedia.length} images)
+              </Button>
+              <Button type="button" variant="outline" onClick={onCancel}>
+                Annuler
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Modifiez les titres si necessaire. Chaque image creera une oeuvre pour {selectedArtist?.name}.
+            </p>
+
+            <div className="space-y-3 max-h-[400px] overflow-y-auto">
+              {selectedMedia.map((mediaId) => {
+                const m = media.find(x => x.id === mediaId)
+                if (!m) return null
+                return (
+                  <div key={mediaId} className="flex items-center gap-3 p-2 border rounded-lg">
+                    <img
+                      src={m.url}
+                      alt=""
+                      className="w-16 h-16 object-cover rounded"
+                    />
+                    <div className="flex-1">
+                      <Input
+                        value={titles[mediaId] || ''}
+                        onChange={(e) => setTitles({ ...titles, [mediaId]: e.target.value })}
+                        placeholder="Titre de l'oeuvre"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setSelectedMedia(selectedMedia.filter(id => id !== mediaId))
+                      }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="flex gap-2 pt-4 border-t">
+              <Button
+                type="button"
+                onClick={handleCreate}
+                disabled={creating || selectedMedia.length === 0}
+              >
+                {creating ? 'Creation...' : `Creer ${selectedMedia.length} oeuvres`}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setStep('select')}>
+                Retour
+              </Button>
+              <Button type="button" variant="outline" onClick={onCancel}>
+                Annuler
+              </Button>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   )
