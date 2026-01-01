@@ -108,40 +108,35 @@ export function ArtistDetail() {
                 ) : (
                   <div className="grid sm:grid-cols-2 gap-6">
                     {artist.artworks.map((artwork) => (
-                      <Card key={artwork.id} className="overflow-hidden">
-                        {artwork.media[0] && (
-                          <div className="aspect-[4/3]">
-                            <img
-                              src={artwork.media[0].url}
-                              alt={artwork.media[0].alt || artwork.title}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        )}
-                        <CardContent className="p-4">
-                          <h3 className="font-semibold mb-1">{artwork.title}</h3>
-                          {artwork.year && (
-                            <p className="text-sm text-muted-foreground">{artwork.year}</p>
+                      <Link
+                        key={artwork.id}
+                        to={`/artistes/${slug}/oeuvres/${artwork.slug}`}
+                        className="block"
+                      >
+                        <Card className="overflow-hidden hover:shadow-lg transition-shadow">
+                          {artwork.media[0] && (
+                            <div className="aspect-[4/3] overflow-hidden">
+                              <img
+                                src={artwork.media[0].url}
+                                alt={artwork.media[0].alt || artwork.title}
+                                className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                              />
+                            </div>
                           )}
-                          {artwork.medium && (
-                            <p className="text-sm text-muted-foreground">{artwork.medium}</p>
-                          )}
-                          {artwork.dimensions && (
-                            <p className="text-sm text-muted-foreground">{artwork.dimensions}</p>
-                          )}
-                          {artwork.artsper_url && (
-                            <>
-                              <Separator className="my-3" />
-                              <Button variant="outline" size="sm" asChild className="w-full">
-                                <a href={artwork.artsper_url} target="_blank" rel="noopener noreferrer">
-                                  Voir sur Artsper
-                                  <ExternalLink className="ml-2 h-3 w-3" />
-                                </a>
-                              </Button>
-                            </>
-                          )}
-                        </CardContent>
-                      </Card>
+                          <CardContent className="p-4">
+                            <h3 className="font-semibold mb-1">{artwork.title}</h3>
+                            {artwork.year && (
+                              <p className="text-sm text-muted-foreground">{artwork.year}</p>
+                            )}
+                            {artwork.medium && (
+                              <p className="text-sm text-muted-foreground">{artwork.medium}</p>
+                            )}
+                            {artwork.dimensions && (
+                              <p className="text-sm text-muted-foreground">{artwork.dimensions}</p>
+                            )}
+                          </CardContent>
+                        </Card>
+                      </Link>
                     ))}
                   </div>
                 )}

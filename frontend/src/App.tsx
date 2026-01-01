@@ -9,6 +9,7 @@ import { Home } from '@/pages/public/Home'
 import { Gallery } from '@/pages/public/Gallery'
 import { Artists } from '@/pages/public/Artists'
 import { ArtistDetail } from '@/pages/public/ArtistDetail'
+import { ArtworkDetail } from '@/pages/public/ArtworkDetail'
 import { Editions } from '@/pages/public/Editions'
 import { Events } from '@/pages/public/Events'
 import { EventDetail } from '@/pages/public/EventDetail'
@@ -39,6 +40,7 @@ function App() {
         <Route path="/galerie" element={<Gallery />} />
         <Route path="/artistes" element={<Artists />} />
         <Route path="/artistes/:slug" element={<ArtistDetail />} />
+        <Route path="/artistes/:artistSlug/oeuvres/:artworkSlug" element={<ArtworkDetail />} />
         <Route path="/editions" element={<Editions />} />
         <Route path="/evenements" element={<Events />} />
         <Route path="/evenements/:slug" element={<EventDetail />} />
