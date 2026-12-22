@@ -15,6 +15,7 @@ export default {
     },
     extend: {
       colors: {
+        brand: "#100f15", // noir du logo
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

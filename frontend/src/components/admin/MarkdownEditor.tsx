@@ -35,7 +35,7 @@ export function MarkdownEditor({
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            Editer
+            Éditer
           </button>
           <button
             type="button"
@@ -47,7 +47,7 @@ export function MarkdownEditor({
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            Apercu
+            Aperçu
           </button>
         </div>
 

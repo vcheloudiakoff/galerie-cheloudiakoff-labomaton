@@ -48,13 +48,18 @@ pub struct CreateArtistRequest {
 pub struct UpdateArtistRequest {
     #[validate(length(min = 1, message = "Name is required"))]
     pub name: Option<String>,
-    pub bio_md: Option<String>,
-    pub portrait_media_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub bio_md: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub portrait_media_id: Option<Option<Uuid>>,
     #[validate(url(message = "Invalid Artsper URL"))]
-    pub artsper_url: Option<String>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub artsper_url: Option<Option<String>>,
     #[validate(url(message = "Invalid website URL"))]
-    pub website_url: Option<String>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub website_url: Option<Option<String>>,
     #[validate(url(message = "Invalid Instagram URL"))]
-    pub instagram_url: Option<String>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub instagram_url: Option<Option<String>>,
     pub published: Option<bool>,
 }

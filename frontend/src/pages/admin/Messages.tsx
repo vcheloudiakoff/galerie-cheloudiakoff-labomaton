@@ -3,6 +3,7 @@ import { Helmet } from 'react-helmet-async'
 import { Mail, MailOpen, Archive } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notifyError } from '@/components/ui/toaster'
 import { Card, CardContent } from '@/components/ui/card'
 import { formatDate } from '@/lib/utils'
 import type { ContactMessage } from '@/types'
@@ -15,28 +16,26 @@ export function AdminMessages() {
   useEffect(() => {
     adminApi.listMessages()
       .then(setMessages)
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }, [])
 
   const handleStatusChange = async (id: string, status: string) => {
     try {
       const updated = await adminApi.updateMessageStatus(id, status)
-      setMessages(messages.map((m) => (m.id === updated.id ? updated : m)))
-      if (selected?.id === id) {
-        setSelected(updated)
-      }
+      setMessages((list) => list.map((m) => (m.id === updated.id ? updated : m)))
+      setSelected((current) => (current?.id === id ? updated : current))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'new':
-        return <Mail className="h-4 w-4 text-blue-500" />
+        return <Mail className="h-4 w-4 " />
       case 'read':
-        return <MailOpen className="h-4 w-4 text-green-500" />
+        return <MailOpen className="h-4 w-4 text-muted-foreground" />
       case 'archived':
         return <Archive className="h-4 w-4 text-muted-foreground" />
       default:
@@ -51,7 +50,7 @@ export function AdminMessages() {
       </Helmet>
 
       <div>
-        <h1 className="text-2xl font-bold mb-6">Messages</h1>
+        <h1 className="text-2xl font-semibold mb-6">Messages</h1>
 
         {loading ? (
           <div className="flex items-center justify-center py-12">
@@ -142,7 +141,7 @@ export function AdminMessages() {
                       asChild
                     >
                       <a href={`mailto:${selected.email}`}>
-                        Repondre
+                        Répondre
                       </a>
                     </Button>
                   </div>

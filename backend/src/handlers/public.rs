@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{AppError, AppResult},
+    extract::ValidatedJson,
     models::*,
     AppState,
 };
@@ -73,7 +74,7 @@ pub async fn get_home(State(state): State<AppState>) -> AppResult<Json<HomeData>
         SELECT * FROM artists
         WHERE published = true
         ORDER BY published_at DESC NULLS LAST
-        LIMIT 4
+        LIMIT 8
         "#,
     )
     .fetch_all(&state.db)
@@ -131,8 +132,8 @@ pub async fn list_artists(
     Query(query): Query<PaginationQuery>,
 ) -> AppResult<Json<Vec<ArtistWithPortrait>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let artists = sqlx::query_as::<_, Artist>(
         r#"
@@ -143,7 +144,7 @@ pub async fn list_artists(
         "#,
     )
     .bind(per_page as i64)
-    .bind(offset as i64)
+    .bind(offset)
     .fetch_all(&state.db)
     .await?;
 
@@ -272,8 +273,8 @@ pub async fn list_editions(
     Query(query): Query<PaginationQuery>,
 ) -> AppResult<Json<Vec<EditionWithMedia>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(100).min(200);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(100).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let editions = sqlx::query_as::<_, Edition>(
         r#"
@@ -285,7 +286,7 @@ pub async fn list_editions(
         "#,
     )
     .bind(per_page as i64)
-    .bind(offset as i64)
+    .bind(offset)
     .fetch_all(&state.db)
     .await?;
 
@@ -325,8 +326,8 @@ pub async fn list_events(
     Query(query): Query<PaginationQuery>,
 ) -> AppResult<Json<Vec<EventWithDetails>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let events = sqlx::query_as::<_, Event>(
         r#"
@@ -337,7 +338,7 @@ pub async fn list_events(
         "#,
     )
     .bind(per_page as i64)
-    .bind(offset as i64)
+    .bind(offset)
     .fetch_all(&state.db)
     .await?;
 
@@ -412,8 +413,8 @@ pub async fn list_posts(
     Query(query): Query<PaginationQuery>,
 ) -> AppResult<Json<Vec<PostWithHero>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let posts = sqlx::query_as::<_, Post>(
         r#"
@@ -424,7 +425,7 @@ pub async fn list_posts(
         "#,
     )
     .bind(per_page as i64)
-    .bind(offset as i64)
+    .bind(offset)
     .fetch_all(&state.db)
     .await?;
 
@@ -494,7 +495,7 @@ pub async fn get_page(
 // Contact
 pub async fn create_contact(
     State(state): State<AppState>,
-    Json(payload): Json<CreateContactRequest>,
+    ValidatedJson(payload): ValidatedJson<CreateContactRequest>,
 ) -> AppResult<Json<ContactMessage>> {
     let created = sqlx::query_as::<_, ContactMessage>(
         r#"
@@ -515,7 +516,7 @@ pub async fn create_contact(
 // Waitlist
 pub async fn create_waitlist(
     State(state): State<AppState>,
-    Json(payload): Json<CreateWaitlistRequest>,
+    ValidatedJson(payload): ValidatedJson<CreateWaitlistRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
     // Try to insert, ignore if duplicate
     let result = sqlx::query(

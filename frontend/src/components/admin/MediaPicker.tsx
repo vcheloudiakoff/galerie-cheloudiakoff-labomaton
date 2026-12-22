@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { Check, ImagePlus, X, Upload, ArrowUpDown, GripVertical, FolderOpen } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notifyError } from '@/components/ui/toaster'
 import {
   Dialog,
   DialogContent,
@@ -10,6 +11,7 @@ import {
   DialogBody,
   DialogFooter,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { Media } from '@/types'
 
@@ -51,15 +53,15 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
   const [selected, setSelected] = useState<string | null>(value)
   const [uploading, setUploading] = useState(false)
   const [sortBy, setSortBy] = useState<SortOption>('date_desc')
-  const [dateFilter, setDateFilter] = useState<DateFilter>('all')
+  const [search, setSearch] = useState('')
 
   const loadMedia = async () => {
     setLoading(true)
     try {
-      const data = await adminApi.listMedia(1, 200)
+      const data = await adminApi.listMedia(1, 500)
       setMedia(data)
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setLoading(false)
     }
@@ -73,7 +75,10 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
   }, [open, value])
 
   const filteredAndSortedMedia = useMemo(() => {
-    let result = filterByDate(media, dateFilter)
+    const query = search.toLowerCase()
+    const result = media.filter((m) =>
+      [m.alt, m.artist_name].some((text) => (text ?? '').toLowerCase().includes(query))
+    )
     return result.sort((a, b) => {
       switch (sortBy) {
         case 'date_desc':
@@ -88,13 +93,7 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
           return 0
       }
     })
-  }, [media, sortBy, dateFilter])
-
-  const dateCounts = useMemo(() => ({
-    today: filterByDate(media, 'today').length,
-    week: filterByDate(media, 'week').length,
-    month: filterByDate(media, 'month').length,
-  }), [media])
+  }, [media, sortBy, search])
 
   const handleSelect = () => {
     const selectedMedia = media.find((m) => m.id === selected) || null
@@ -116,7 +115,7 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
       setMedia([uploaded, ...media])
       setSelected(uploaded.id)
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setUploading(false)
     }
@@ -136,7 +135,8 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
             <button
               type="button"
               onClick={handleClear}
-              className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+              className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 "
+              aria-label="Retirer l'image"
             >
               <X className="h-3 w-3" />
             </button>
@@ -154,11 +154,17 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent onClose={() => setOpen(false)}>
           <DialogHeader>
-            <DialogTitle>Bibliotheque de medias</DialogTitle>
+            <DialogTitle>Bibliothèque de medias</DialogTitle>
           </DialogHeader>
 
           <DialogBody>
-            <div className="flex gap-4 mb-4">
+            <div className="flex flex-wrap gap-4 mb-4">
+              <Input
+                placeholder="Rechercher un artiste, une œuvre…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="flex-1 min-w-[200px]"
+              />
               <label className="cursor-pointer">
                 <input
                   type="file"
@@ -169,7 +175,7 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
                 />
                 <div className="flex items-center gap-2 px-4 py-2 border rounded-lg hover:bg-muted transition-colors">
                   <Upload className="h-4 w-4" />
-                  <span>{uploading ? 'Upload en cours...' : 'Uploader'}</span>
+                  <span>{uploading ? 'Envoi en cours…' : 'Importer'}</span>
                 </div>
               </label>
               <div className="flex items-center gap-2">
@@ -179,52 +185,12 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
                   className="h-10 rounded-md border border-input bg-background px-3 text-sm"
                 >
-                  <option value="date_desc">Plus recents</option>
+                  <option value="date_desc">Plus récents</option>
                   <option value="date_asc">Plus anciens</option>
                   <option value="name_asc">Nom A-Z</option>
                   <option value="name_desc">Nom Z-A</option>
                 </select>
               </div>
-            </div>
-
-            {/* Date filters */}
-            <div className="flex flex-wrap gap-2 mb-4">
-              <button
-                type="button"
-                onClick={() => setDateFilter('all')}
-                className={cn(
-                  "px-3 py-1.5 text-sm rounded-full border transition-colors",
-                  dateFilter === 'all'
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "hover:bg-muted"
-                )}
-              >
-                Tout ({media.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setDateFilter('today')}
-                className={cn(
-                  "px-3 py-1.5 text-sm rounded-full border transition-colors",
-                  dateFilter === 'today'
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "hover:bg-muted"
-                )}
-              >
-                Aujourd'hui ({dateCounts.today})
-              </button>
-              <button
-                type="button"
-                onClick={() => setDateFilter('week')}
-                className={cn(
-                  "px-3 py-1.5 text-sm rounded-full border transition-colors",
-                  dateFilter === 'week'
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "hover:bg-muted"
-                )}
-              >
-                7 jours ({dateCounts.week})
-              </button>
             </div>
 
             {loading ? (
@@ -233,14 +199,14 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
               </div>
             ) : media.length === 0 ? (
               <p className="text-center text-muted-foreground py-12">
-                Aucun media. Uploadez des images pour commencer.
+                Aucun média. Importez des images pour commencer.
               </p>
             ) : filteredAndSortedMedia.length === 0 ? (
               <p className="text-center text-muted-foreground py-12">
-                Aucun media pour cette periode
+                Aucune image trouvée
               </p>
             ) : (
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
                 {filteredAndSortedMedia.map((m) => (
                   <button
                     key={m.id}
@@ -274,7 +240,7 @@ export function MediaPicker({ value, onChange, label = 'Image', preview }: Media
               Annuler
             </Button>
             <Button type="button" onClick={handleSelect} disabled={!selected}>
-              Selectionner
+              Sélectionner
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -311,7 +277,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
       const mediaData = await adminApi.listMedia(1, 500)
       setMedia(mediaData)
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setLoading(false)
     }
@@ -429,7 +395,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
         setArtistFilter(uploadArtistId)
       }
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setUploading(false)
     }
@@ -481,7 +447,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
     <div className="space-y-2">
       <label className="text-sm font-medium">{label}</label>
       {previews.length > 1 && (
-        <p className="text-xs text-muted-foreground">Glissez pour reordonner</p>
+        <p className="text-xs text-muted-foreground">Glissez pour réordonner</p>
       )}
       <div className="flex flex-wrap gap-3">
         {previews.map((m, index) => (
@@ -507,7 +473,8 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
             <button
               type="button"
               onClick={() => handleRemove(m.id)}
-              className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity z-10"
+              className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 z-10"
+              aria-label="Retirer l'image"
             >
               <X className="h-3 w-3" />
             </button>
@@ -528,7 +495,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent onClose={() => setOpen(false)}>
           <DialogHeader>
-            <DialogTitle>Bibliotheque de medias ({selected.length} selectionnes)</DialogTitle>
+            <DialogTitle>Bibliothèque de medias ({selected.length} sélectionnés)</DialogTitle>
           </DialogHeader>
 
           <DialogBody>
@@ -561,7 +528,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
                 />
                 <div className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors">
                   <Upload className="h-4 w-4" />
-                  <span>{uploading ? 'Upload en cours...' : 'Uploader des images'}</span>
+                  <span>{uploading ? 'Envoi en cours…' : 'Importer des images'}</span>
                 </div>
               </label>
             </div>
@@ -614,7 +581,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
                   className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                 >
-                  <option value="date_desc">Plus recents</option>
+                  <option value="date_desc">Plus récents</option>
                   <option value="date_asc">Plus anciens</option>
                   <option value="name_asc">Nom A-Z</option>
                   <option value="name_desc">Nom Z-A</option>
@@ -680,7 +647,7 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
                   onClick={selectAllSessionUploads}
                   className="px-3 py-1.5 text-sm rounded-md bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
                 >
-                  Selectionner uploads recents ({sessionUploads.length})
+                  Sélectionner uploads recents ({sessionUploads.length})
                 </button>
               )}
               {filteredAndSortedMedia.length > 0 && (
@@ -709,14 +676,14 @@ export function MultiMediaPicker({ value, onChange, label = 'Images', previews =
               </div>
             ) : media.length === 0 ? (
               <p className="text-center text-muted-foreground py-12">
-                Aucun media. Uploadez des images pour commencer.
+                Aucun média. Importez des images pour commencer.
               </p>
             ) : filteredAndSortedMedia.length === 0 ? (
               <p className="text-center text-muted-foreground py-12">
-                Aucun media pour cette periode
+                Aucun média pour cette période
               </p>
             ) : (
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
                 {filteredAndSortedMedia.map((m) => (
                   <button
                     key={m.id}

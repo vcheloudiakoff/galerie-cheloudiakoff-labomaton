@@ -3,6 +3,7 @@ import { Helmet } from 'react-helmet-async'
 import { Pencil } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notify, notifyError } from '@/components/ui/toaster'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -19,7 +20,7 @@ export function AdminPages() {
     setLoading(true)
     adminApi.listPages()
       .then(setPages)
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }
 
@@ -30,11 +31,12 @@ export function AdminPages() {
   const handleSave = async (data: Partial<PageWithHero>) => {
     if (!editing) return
     try {
-      const updated = await adminApi.updatePage(editing.key, data)
-      setPages(pages.map((p) => (p.key === updated.key ? updated : p)))
+      await adminApi.updatePage(editing.key, data)
+      notify('Enregistré')
+      loadPages()
       setEditing(null)
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
@@ -45,17 +47,18 @@ export function AdminPages() {
       </Helmet>
 
       <div>
-        <h1 className="text-2xl font-bold mb-6">Pages</h1>
+        <h1 className="text-2xl font-semibold mb-6">Pages</h1>
 
         {editing && (
           <PageForm
+            key={editing.key}
             page={editing}
             onSave={handleSave}
             onCancel={() => setEditing(null)}
           />
         )}
 
-        {loading ? (
+        {editing ? null : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
           </div>
@@ -75,6 +78,7 @@ export function AdminPages() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={`Modifier ${page.title}`}
                   onClick={() => setEditing(page)}
                 >
                   <Pencil className="h-4 w-4" />
@@ -106,7 +110,7 @@ function PageForm({
     e.preventDefault()
     onSave({
       title,
-      body_md: body || undefined,
+      body_md: body || null,
       hero_media_id: heroId,
     })
   }
@@ -119,7 +123,7 @@ function PageForm({
   return (
     <Card className="mb-6">
       <CardHeader>
-        <CardTitle>Modifier: {page.key}</CardTitle>
+        <CardTitle>Modifier la page {page.title}</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -127,7 +131,7 @@ function PageForm({
             <MediaPicker
               value={heroId}
               onChange={handleHeroChange}
-              label="Image hero"
+              label="Image principale"
               preview={hero}
             />
             <div className="space-y-2">

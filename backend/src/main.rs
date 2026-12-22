@@ -12,9 +12,12 @@ mod auth;
 mod config;
 mod db;
 mod error;
+mod extract;
 mod handlers;
 mod models;
 mod routes;
+#[cfg(test)]
+mod tests;
 
 use config::Config;
 
@@ -23,6 +26,39 @@ pub struct AppState {
     pub db: sqlx::PgPool,
     pub config: Arc<Config>,
     pub s3_client: aws_sdk_s3::Client,
+}
+
+fn s3_client(config: &Config) -> aws_sdk_s3::Client {
+    let credentials = Credentials::new(
+        &config.s3_access_key,
+        &config.s3_secret_key,
+        None,
+        None,
+        "static",
+    );
+
+    aws_sdk_s3::Client::from_conf(
+        aws_sdk_s3::Config::builder()
+            .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
+            .endpoint_url(&config.s3_endpoint)
+            .region(aws_sdk_s3::config::Region::new(config.s3_region.clone()))
+            .credentials_provider(credentials)
+            .force_path_style(true)
+            .build(),
+    )
+}
+
+pub fn build_app(state: AppState) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    Router::new()
+        .nest("/api", routes::api_routes())
+        .with_state(state)
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
 }
 
 #[tokio::main]
@@ -47,23 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Running migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
 
-    let credentials = Credentials::new(
-        &config.s3_access_key,
-        &config.s3_secret_key,
-        None,
-        None,
-        "static",
-    );
-
-    let s3_client = aws_sdk_s3::Client::from_conf(
-        aws_sdk_s3::Config::builder()
-            .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-            .endpoint_url(&config.s3_endpoint)
-            .region(aws_sdk_s3::config::Region::new(config.s3_region.clone()))
-            .credentials_provider(credentials)
-            .force_path_style(true)
-            .build(),
-    );
+    let s3_client = s3_client(&config);
 
     db::seed_admin(&pool, &config).await?;
 
@@ -73,16 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         s3_client,
     };
 
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
-
-    let app = Router::new()
-        .nest("/api", routes::api_routes())
-        .with_state(state)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http());
+    let app = build_app(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     tracing::info!("Server running on http://{}", addr);

@@ -18,19 +18,20 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { useAuth } from '@/hooks/useAuth'
+import { Toaster } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
 
 const sidebarLinks = [
-  { to: '/admin', icon: LayoutDashboard, label: 'Dashboard', end: true },
+  { to: '/admin', icon: LayoutDashboard, label: 'Tableau de bord', end: true },
   { to: '/admin/artistes', icon: Users, label: 'Artistes' },
-  { to: '/admin/oeuvres', icon: Palette, label: 'Oeuvres' },
-  { to: '/admin/editions', icon: BookCopy, label: 'Editions' },
-  { to: '/admin/evenements', icon: Calendar, label: 'Evenements' },
-  { to: '/admin/actualites', icon: FileText, label: 'Actualites' },
-  { to: '/admin/medias', icon: FileImage, label: 'Medias' },
+  { to: '/admin/oeuvres', icon: Palette, label: 'Œuvres' },
+  { to: '/admin/editions', icon: BookCopy, label: 'Éditions' },
+  { to: '/admin/evenements', icon: Calendar, label: 'Événements' },
+  { to: '/admin/actualites', icon: FileText, label: 'Actualités' },
+  { to: '/admin/medias', icon: FileImage, label: 'Médias' },
   { to: '/admin/pages', icon: Image, label: 'Pages' },
   { to: '/admin/messages', icon: Mail, label: 'Messages' },
-  { to: '/admin/waitlist', icon: ListOrdered, label: 'Waitlist' },
+  { to: '/admin/waitlist', icon: ListOrdered, label: "Liste d'attente" },
 ]
 
 export function AdminLayout() {
@@ -52,7 +53,7 @@ export function AdminLayout() {
   return (
     <div className="min-h-screen flex">
       {/* Sidebar - Desktop */}
-      <aside className="hidden md:flex w-64 flex-col border-r bg-muted/30">
+      <aside className="hidden md:flex w-60 shrink-0 sticky top-0 h-screen flex-col border-r bg-muted/30">
         <div className="p-4">
           <Link to="/" className="font-serif text-lg font-bold">
             Galerie Cheloudiakoff
@@ -70,7 +71,7 @@ export function AdminLayout() {
                 cn(
                   'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
                   isActive
-                    ? 'bg-primary text-primary-foreground'
+                    ? 'bg-accent text-foreground'
                     : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                 )
               }
@@ -85,7 +86,7 @@ export function AdminLayout() {
           <div className="text-sm text-muted-foreground mb-2">{user?.email}</div>
           <Button variant="outline" size="sm" onClick={logout} className="w-full">
             <LogOut className="h-4 w-4 mr-2" />
-            Deconnexion
+            Déconnexion
           </Button>
         </div>
       </aside>
@@ -96,7 +97,7 @@ export function AdminLayout() {
           <Link to="/admin" className="font-serif text-lg font-bold">
             Admin
           </Link>
-          <Button variant="ghost" size="icon" onClick={() => setSidebarOpen(!sidebarOpen)}>
+          <Button variant="ghost" size="icon" aria-label={sidebarOpen ? 'Fermer le menu' : 'Ouvrir le menu'} onClick={() => setSidebarOpen(!sidebarOpen)}>
             {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
         </div>
@@ -124,16 +125,17 @@ export function AdminLayout() {
             <Separator className="my-2" />
             <Button variant="outline" size="sm" onClick={logout} className="w-full">
               <LogOut className="h-4 w-4 mr-2" />
-              Deconnexion
+              Déconnexion
             </Button>
           </nav>
         )}
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 md:overflow-auto">
-        <div className="pt-16 md:pt-0 p-6">
+      <main className="flex-1 min-w-0">
+        <div className="p-6 pt-24 md:p-8 max-w-6xl">
           <Outlet />
+          <Toaster />
         </div>
       </main>
     </div>

@@ -1,35 +1,15 @@
 import { useEffect, useState, useRef, useMemo } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { Plus, Trash2, Upload, ArrowUpDown, Search, User } from 'lucide-react'
+import { Plus, Trash2, Upload, Search, User } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notify, notifyError } from '@/components/ui/toaster'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Media, ArtistWithPortrait } from '@/types'
 
 type SortOption = 'date_desc' | 'date_asc' | 'name_asc' | 'name_desc'
-type DateFilter = 'all' | 'today' | 'week' | 'month'
 
-function filterByDate(items: Media[], filter: DateFilter): Media[] {
-  if (filter === 'all') return items
-
-  const now = new Date()
-  const cutoff = new Date()
-
-  switch (filter) {
-    case 'today':
-      cutoff.setHours(0, 0, 0, 0)
-      break
-    case 'week':
-      cutoff.setDate(now.getDate() - 7)
-      break
-    case 'month':
-      cutoff.setDate(now.getDate() - 30)
-      break
-  }
-
-  return items.filter(m => new Date(m.created_at) >= cutoff)
-}
 
 export function AdminMedia() {
   const [media, setMedia] = useState<Media[]>([])
@@ -37,7 +17,6 @@ export function AdminMedia() {
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [sortBy, setSortBy] = useState<SortOption>('date_desc')
-  const [dateFilter, setDateFilter] = useState<DateFilter>('all')
   const [artistFilter, setArtistFilter] = useState<string>('')
   const [uploadArtistId, setUploadArtistId] = useState<string>('')
   const [search, setSearch] = useState('')
@@ -55,7 +34,7 @@ export function AdminMedia() {
         setMedia(mediaData)
         setArtists(artistsData)
       })
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }
 
@@ -78,7 +57,7 @@ export function AdminMedia() {
         setArtistFilter(uploadArtistId)
       }
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setUploading(false)
       if (fileInputRef.current) {
@@ -88,21 +67,23 @@ export function AdminMedia() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer ce media ?')) return
+    if (!confirm('Supprimer ce média ?')) return
     try {
       await adminApi.deleteMedia(id)
       setMedia(media.filter((m) => m.id !== id))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   const handleUpdateAlt = async (id: string, alt: string) => {
+    if (alt === (media.find((m) => m.id === id)?.alt ?? '')) return
     try {
       const updated = await adminApi.updateMedia(id, { alt })
-      setMedia(media.map((m) => (m.id === updated.id ? updated : m)))
+      setMedia((list) => list.map((m) => (m.id === id ? { ...m, ...updated } : m)))
+      notify('Enregistré')
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
@@ -137,7 +118,7 @@ export function AdminMedia() {
         setArtistFilter(uploadArtistId)
       }
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setUploading(false)
     }
@@ -150,9 +131,6 @@ export function AdminMedia() {
     if (artistFilter) {
       result = result.filter(m => m.artist_id === artistFilter)
     }
-
-    // Filter by date
-    result = filterByDate(result, dateFilter)
 
     // Filter by search
     if (search) {
@@ -181,7 +159,7 @@ export function AdminMedia() {
     })
 
     return result
-  }, [media, sortBy, dateFilter, artistFilter, search])
+  }, [media, sortBy, artistFilter, search])
 
   // Count media per artist
   const artistMediaCounts = useMemo(() => {
@@ -199,25 +177,15 @@ export function AdminMedia() {
     return artists.filter(a => artistMediaCounts[a.id] > 0)
   }, [artists, artistMediaCounts])
 
-  // Date counts (considering artist filter)
-  const dateCounts = useMemo(() => {
-    const filtered = artistFilter ? media.filter(m => m.artist_id === artistFilter) : media
-    return {
-      today: filterByDate(filtered, 'today').length,
-      week: filterByDate(filtered, 'week').length,
-      month: filterByDate(filtered, 'month').length,
-    }
-  }, [media, artistFilter])
-
   return (
     <>
       <Helmet>
-        <title>Medias - Admin</title>
+        <title>Médias - Admin</title>
       </Helmet>
 
       <div>
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Medias</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl font-semibold">Médias</h1>
           <div>
             <input
               type="file"
@@ -232,11 +200,11 @@ export function AdminMedia() {
               disabled={uploading}
             >
               {uploading ? (
-                'Upload...'
+                'Envoi…'
               ) : (
                 <>
                   <Upload className="h-4 w-4 mr-2" />
-                  Upload
+                  Importer
                 </>
               )}
             </Button>
@@ -247,7 +215,7 @@ export function AdminMedia() {
         <div className="mb-6 border rounded-lg p-4 bg-muted/30">
           <div className="flex items-center gap-4 mb-3">
             <User className="h-4 w-4 text-muted-foreground" />
-            <span className="text-sm font-medium">Assigner a un artiste</span>
+            <span className="text-sm font-medium">Assigner à un artiste</span>
             <select
               value={uploadArtistId}
               onChange={(e) => setUploadArtistId(e.target.value)}
@@ -272,18 +240,18 @@ export function AdminMedia() {
           >
             <Upload className={`h-8 w-8 mx-auto mb-2 ${dragOver ? 'text-primary' : 'text-muted-foreground'}`} />
             <p className={`text-sm ${dragOver ? 'text-primary' : 'text-muted-foreground'}`}>
-              {uploading ? 'Upload en cours...' : 'Glissez-deposez des images ici'}
+              {uploading ? 'Envoi en cours…' : 'Glissez-déposez des images ici'}
             </p>
             {uploadArtistId && (
               <p className="text-xs text-primary mt-2">
-                Les images seront assignees a: {artists.find(a => a.id === uploadArtistId)?.name}
+                Les images seront assignées à : {artists.find(a => a.id === uploadArtistId)?.name}
               </p>
             )}
           </div>
         </div>
 
         {/* Search and sort */}
-        <div className="flex gap-4 mb-4">
+        <div className="flex flex-col sm:flex-row gap-4 mb-6">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -293,98 +261,28 @@ export function AdminMedia() {
               className="pl-9"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <ArrowUpDown className="h-4 w-4 text-muted-foreground" />
+          <select
+            value={artistFilter}
+            onChange={(e) => setArtistFilter(e.target.value)}
+            aria-label="Filtrer par artiste"
+            className="h-10 rounded-md border border-input bg-background px-3"
+          >
+            <option value="">Tous les artistes ({media.length})</option>
+            {artistsWithMedia.map((a) => (
+              <option key={a.id} value={a.id}>{a.name} ({artistMediaCounts[a.id]})</option>
+            ))}
+          </select>
             <select
+              aria-label="Trier"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
               className="h-10 rounded-md border border-input bg-background px-3 min-w-[180px]"
             >
-              <option value="date_desc">Plus recents</option>
+              <option value="date_desc">Plus récents</option>
               <option value="date_asc">Plus anciens</option>
               <option value="name_asc">Nom A-Z</option>
               <option value="name_desc">Nom Z-A</option>
             </select>
-          </div>
-        </div>
-
-        {/* Artist filter */}
-        {artistsWithMedia.length > 0 && (
-          <div className="mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <User className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm font-medium">Filtrer par artiste</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => setArtistFilter('')}
-                className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
-                  artistFilter === ''
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'hover:bg-muted'
-                }`}
-              >
-                Tous ({media.length})
-              </button>
-              {artistsWithMedia.map((a) => (
-                <button
-                  key={a.id}
-                  onClick={() => setArtistFilter(a.id)}
-                  className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
-                    artistFilter === a.id
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'hover:bg-muted'
-                  }`}
-                >
-                  {a.name} ({artistMediaCounts[a.id]})
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Date filters */}
-        <div className="flex flex-wrap gap-2 mb-6">
-          <button
-            onClick={() => setDateFilter('all')}
-            className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
-              dateFilter === 'all'
-                ? 'bg-secondary text-secondary-foreground border-secondary'
-                : 'hover:bg-muted'
-            }`}
-          >
-            Toutes dates
-          </button>
-          <button
-            onClick={() => setDateFilter('today')}
-            className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
-              dateFilter === 'today'
-                ? 'bg-secondary text-secondary-foreground border-secondary'
-                : 'hover:bg-muted'
-            }`}
-          >
-            Aujourd'hui ({dateCounts.today})
-          </button>
-          <button
-            onClick={() => setDateFilter('week')}
-            className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
-              dateFilter === 'week'
-                ? 'bg-secondary text-secondary-foreground border-secondary'
-                : 'hover:bg-muted'
-            }`}
-          >
-            7 jours ({dateCounts.week})
-          </button>
-          <button
-            onClick={() => setDateFilter('month')}
-            className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
-              dateFilter === 'month'
-                ? 'bg-secondary text-secondary-foreground border-secondary'
-                : 'hover:bg-muted'
-            }`}
-          >
-            30 jours ({dateCounts.month})
-          </button>
         </div>
 
         {loading ? (
@@ -394,7 +292,7 @@ export function AdminMedia() {
         ) : media.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center">
-              <p className="text-muted-foreground mb-4">Aucun media</p>
+              <p className="text-muted-foreground mb-4">Aucun média</p>
               <Button
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
@@ -406,10 +304,10 @@ export function AdminMedia() {
           </Card>
         ) : filteredAndSortedMedia.length === 0 ? (
           <p className="text-muted-foreground text-center py-12">
-            Aucun resultat{search && ` pour "${search}"`}{artistFilter && ` pour cet artiste`}
+            Aucun résultat{search && ` pour "${search}"`}{artistFilter && ` pour cet artiste`}
           </p>
         ) : (
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
             {filteredAndSortedMedia.map((item) => (
               <Card key={item.id} className="overflow-hidden">
                 <div className="aspect-square bg-muted relative">
@@ -431,17 +329,15 @@ export function AdminMedia() {
                     onBlur={(e) => handleUpdateAlt(item.id, e.target.value)}
                     className="text-sm mb-2"
                   />
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground truncate flex-1">
-                      {item.filename}
-                    </span>
+                  <div className="flex justify-end">
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8"
+                      aria-label="Supprimer"
                       onClick={() => handleDelete(item.id)}
                     >
-                      <Trash2 className="h-4 w-4 text-destructive" />
+                      <Trash2 className="h-4 w-4 " />
                     </Button>
                   </div>
                 </CardContent>

@@ -40,6 +40,9 @@ impl From<sqlx::Error> for AppError {
             sqlx::Error::Database(db_err) if db_err.is_unique_violation() => {
                 AppError::Conflict("Resource already exists".to_string())
             }
+            sqlx::Error::Database(db_err) if db_err.is_foreign_key_violation() => {
+                AppError::BadRequest("Referenced resource does not exist".to_string())
+            }
             _ => AppError::Internal("Database error".to_string()),
         }
     }

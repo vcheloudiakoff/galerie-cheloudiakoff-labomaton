@@ -38,7 +38,7 @@ docker compose up -d
 ```
 
 Cela demarre :
-- PostgreSQL sur le port `5432`
+- PostgreSQL sur le port `5433`
 - MinIO sur les ports `9000` (API) et `9001` (Console)
 
 ### 3. Configurer le backend
@@ -158,6 +158,23 @@ galerie-cheloudiakoff-labomaton/
 | GET | `/api/admin/messages` | Messages contact |
 | GET | `/api/admin/waitlist` | Waitlist Labomaton |
 | GET | `/api/admin/waitlist/export` | Export CSV waitlist |
+
+## Tests
+
+```bash
+scripts/test.sh            # backend + frontend
+scripts/test.sh backend    # API : toutes les routes, sur des bases temporaires
+scripts/test.sh frontend   # types + pages publiques et admin
+scripts/test.sh e2e        # parcours dans Chrome, le site doit tourner en local
+```
+
+Les tests ne modifient pas les donnees de developpement. Une route ajoutee dans
+`backend/src/routes/mod.rs` doit aussi l'etre dans `backend/src/tests.rs`, sinon la suite echoue.
+
+## Import de l'ancien site
+
+`python3 scripts/import_ancien_site.py` (backend lance, Pillow installe) recupere artistes,
+oeuvres, editions et images de cheloudiakoff.com. Relancable sans creer de doublons.
 
 ## Deploiement
 

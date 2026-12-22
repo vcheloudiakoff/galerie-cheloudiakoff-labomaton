@@ -1,36 +1,21 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Helmet } from 'react-helmet-async'
 import { ChevronLeft, ChevronRight, X, ExternalLink, ZoomIn } from 'lucide-react'
-import { publicApi } from '@/api/client'
+import { ApiError, publicApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import type { ArtistDetailResponse, ArtworkWithMedia } from '@/types'
+import { LoadError, Loading, NotFound, Seo } from '@/components/public/ui'
+import { useLoad } from '@/hooks/useLoad'
 
 export function ArtworkDetail() {
   const { artistSlug, artworkSlug } = useParams<{ artistSlug: string; artworkSlug: string }>()
   const navigate = useNavigate()
-  const [artist, setArtist] = useState<ArtistDetailResponse | null>(null)
-  const [artwork, setArtwork] = useState<ArtworkWithMedia | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { data: artist, error, loading, retry } = useLoad(
+    () => publicApi.getArtist(artistSlug!),
+    artistSlug
+  )
+  const artwork = artist?.artworks.find((a) => a.slug === artworkSlug)
   const [currentImageIndex, setCurrentImageIndex] = useState(0)
   const [lightboxOpen, setLightboxOpen] = useState(false)
-
-  useEffect(() => {
-    if (!artistSlug) return
-    publicApi.getArtist(artistSlug)
-      .then((data) => {
-        setArtist(data)
-        const found = data.artworks.find(a => a.slug === artworkSlug)
-        if (found) {
-          setArtwork(found)
-        } else {
-          setError('Oeuvre non trouvee')
-        }
-      })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }, [artistSlug, artworkSlug])
 
   // Get current artwork index and siblings
   const artworkIndex = artist?.artworks.findIndex(a => a.slug === artworkSlug) ?? -1
@@ -88,33 +73,20 @@ export function ArtworkDetail() {
     setCurrentImageIndex(0)
   }, [artworkSlug])
 
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-      </div>
-    )
-  }
-
-  if (error || !artist || !artwork) {
-    return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center">
-        <h1 className="text-2xl font-bold mb-4">Oeuvre non trouvee</h1>
-        <Button asChild>
-          <Link to={`/artistes/${artistSlug}`}>Retour a l'artiste</Link>
-        </Button>
-      </div>
-    )
+  if (loading) return <Loading />
+  if (error && !(error instanceof ApiError && error.status === 404)) return <LoadError onRetry={retry} />
+  if (!artist || !artwork) {
+    return <NotFound title="Œuvre introuvable" to="/artistes" label="Voir les artistes" />
   }
 
   const currentImage = artwork.media[currentImageIndex]
 
   return (
     <>
-      <Helmet>
-        <title>{artwork.title} - {artist.name} - Galerie Cheloudiakoff</title>
-        <meta name="description" content={`${artwork.title} par ${artist.name}${artwork.medium ? ` - ${artwork.medium}` : ''}${artwork.dimensions ? ` - ${artwork.dimensions}` : ''}`} />
-      </Helmet>
+      <Seo
+        title={`${artwork.title}, ${artist.name}`}
+        description={[artwork.title, artist.name, artwork.medium, artwork.dimensions].filter(Boolean).join(' – ')}
+      />
 
       {/* Lightbox */}
       {lightboxOpen && currentImage && (
@@ -126,6 +98,7 @@ export function ArtworkDetail() {
           <button
             className="absolute top-4 right-4 text-white/80 hover:text-white p-2 z-10"
             onClick={() => setLightboxOpen(false)}
+            aria-label="Fermer"
           >
             <X className="h-8 w-8" />
           </button>
@@ -142,6 +115,7 @@ export function ArtworkDetail() {
           {/* Left navigation - previous artwork or previous image */}
           <button
             className="absolute left-4 top-1/2 -translate-y-1/2 text-white/60 hover:text-white p-3 rounded-full hover:bg-white/10 transition-colors z-10"
+            aria-label="Précédent"
             onClick={(e) => {
               e.stopPropagation()
               if (artwork.media.length > 1 && currentImageIndex > 0) {
@@ -167,6 +141,7 @@ export function ArtworkDetail() {
           {/* Right navigation - next image or next artwork */}
           <button
             className="absolute right-4 top-1/2 -translate-y-1/2 text-white/60 hover:text-white p-3 rounded-full hover:bg-white/10 transition-colors z-10"
+            aria-label="Suivant"
             onClick={(e) => {
               e.stopPropagation()
               if (artwork.media.length > 1 && currentImageIndex < artwork.media.length - 1) {
@@ -231,7 +206,7 @@ export function ArtworkDetail() {
                 <Button variant="ghost" size="sm" asChild>
                   <Link to={`/artistes/${artistSlug}/oeuvres/${prevArtwork.slug}`}>
                     <ChevronLeft className="h-4 w-4 mr-1" />
-                    Precedent
+                    Précédent
                   </Link>
                 </Button>
               )}
@@ -260,14 +235,14 @@ export function ArtworkDetail() {
                   <img
                     src={currentImage.url}
                     alt={currentImage.alt || artwork.title}
-                    className="w-full h-auto rounded-lg"
+                    className="mx-auto max-h-[80vh] max-w-full"
                   />
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded-lg flex items-center justify-center">
-                    <ZoomIn className="h-12 w-12 text-white opacity-0 group-hover:opacity-80 transition-opacity" />
+                  <div className="absolute inset-0 bg-black/0 flex items-center justify-center">
+                    <ZoomIn className="h-12 w-12 text-white opacity-0 group-hover:opacity-70 drop-shadow transition-opacity" />
                   </div>
                 </div>
               ) : (
-                <div className="aspect-[4/3] bg-muted rounded-lg flex items-center justify-center">
+                <div className="aspect-[4/3] bg-muted  flex items-center justify-center">
                   <span className="text-muted-foreground">Pas d'image</span>
                 </div>
               )}
@@ -279,7 +254,7 @@ export function ArtworkDetail() {
                     <button
                       key={m.id}
                       onClick={() => setCurrentImageIndex(i)}
-                      className={`flex-shrink-0 w-20 h-20 rounded-lg overflow-hidden border-2 transition-all ${
+                      className={`flex-shrink-0 w-20 h-20  overflow-hidden border-2 transition-all ${
                         i === currentImageIndex
                           ? 'border-primary ring-2 ring-primary ring-offset-2'
                           : 'border-transparent hover:border-muted-foreground/50'
@@ -298,7 +273,7 @@ export function ArtworkDetail() {
 
             {/* Artwork Info */}
             <div>
-              <h1 className="font-serif text-3xl font-bold mb-2">{artwork.title}</h1>
+              <h1 className="font-serif text-3xl mb-2">{artwork.title}</h1>
               <Link
                 to={`/artistes/${artistSlug}`}
                 className="text-lg text-muted-foreground hover:text-primary transition-colors"
@@ -309,26 +284,26 @@ export function ArtworkDetail() {
               <div className="mt-6 space-y-3">
                 {artwork.year && (
                   <div>
-                    <span className="text-sm text-muted-foreground">Annee</span>
-                    <p className="font-medium">{artwork.year}</p>
+                    <span className="text-sm text-muted-foreground">Année</span>
+                    <p>{artwork.year}</p>
                   </div>
                 )}
                 {artwork.medium && (
                   <div>
                     <span className="text-sm text-muted-foreground">Technique</span>
-                    <p className="font-medium">{artwork.medium}</p>
+                    <p>{artwork.medium}</p>
                   </div>
                 )}
                 {artwork.dimensions && (
                   <div>
                     <span className="text-sm text-muted-foreground">Dimensions</span>
-                    <p className="font-medium">{artwork.dimensions}</p>
+                    <p>{artwork.dimensions}</p>
                   </div>
                 )}
                 {artwork.price_note && (
                   <div>
                     <span className="text-sm text-muted-foreground">Prix</span>
-                    <p className="font-medium">{artwork.price_note}</p>
+                    <p>{artwork.price_note}</p>
                   </div>
                 )}
               </div>
@@ -348,7 +323,7 @@ export function ArtworkDetail() {
               {artist.artworks.length > 1 && (
                 <div className="mt-8 pt-8 border-t">
                   <h3 className="text-sm font-medium text-muted-foreground mb-4">
-                    Autres oeuvres de {artist.name}
+                    Autres œuvres de {artist.name}
                   </h3>
                   <div className="grid grid-cols-3 gap-2">
                     {artist.artworks
@@ -358,7 +333,7 @@ export function ArtworkDetail() {
                         <Link
                           key={a.id}
                           to={`/artistes/${artistSlug}/oeuvres/${a.slug}`}
-                          className="aspect-square rounded overflow-hidden hover:opacity-80 transition-opacity"
+                          className="aspect-square overflow-hidden hover:opacity-80 transition-opacity"
                         >
                           {a.media[0] ? (
                             <img

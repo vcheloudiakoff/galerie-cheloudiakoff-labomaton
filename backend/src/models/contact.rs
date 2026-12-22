@@ -24,7 +24,16 @@ pub struct CreateContactRequest {
     pub message: String,
 }
 
-#[derive(Debug, Deserialize)]
+fn validate_status(status: &str) -> Result<(), validator::ValidationError> {
+    match status {
+        "new" | "read" | "archived" => Ok(()),
+        _ => Err(validator::ValidationError::new("status")
+            .with_message("Status must be new, read or archived".into())),
+    }
+}
+
+#[derive(Debug, Deserialize, Validate)]
 pub struct UpdateContactStatusRequest {
+    #[validate(custom(function = "validate_status"))]
     pub status: String,
 }

@@ -1,257 +1,174 @@
-import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Helmet } from 'react-helmet-async'
-import { ArrowRight, Calendar, ExternalLink } from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
 import { publicApi } from '@/api/client'
+import { LoadError, Loading, Seo, Tile, grid } from '@/components/public/ui'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { formatDateRange, formatDate } from '@/lib/utils'
-import type { HomeData } from '@/types'
+import { useLoad } from '@/hooks/useLoad'
+import { gallery } from '@/lib/gallery'
+import { eventPeriod, formatDate, formatDateRange } from '@/lib/utils'
+import type { EventWithDetails } from '@/types'
+
+const eventLabels = {
+  current: 'Exposition en cours',
+  upcoming: 'Prochaine exposition',
+  past: 'Dernière exposition',
+}
+
+function SectionTitle({ title, to, link }: { title: string; to: string; link: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 mb-10">
+      <h2 className="font-serif text-3xl md:text-4xl">{title}</h2>
+      <Link to={to} className="text-sm underline underline-offset-4 hover:no-underline shrink-0">{link}</Link>
+    </div>
+  )
+}
+
+function FeaturedEvent({ event }: { event: EventWithDetails }) {
+  const to = `/evenements/${event.slug}`
+  return (
+    <section className="container py-16 md:py-28 grid md:grid-cols-2 gap-10 md:gap-20 items-center">
+      {event.hero && (
+        <Link to={to} className="block">
+          <img
+            src={event.hero.url}
+            alt={event.hero.alt || event.title}
+            loading="lazy"
+            className="w-full max-h-[80vh] object-contain"
+          />
+        </Link>
+      )}
+      <div>
+        <p className="text-sm text-muted-foreground mb-4">{eventLabels[eventPeriod(event)]}</p>
+        <h2 className="font-serif text-4xl lg:text-6xl leading-tight mb-6">{event.title}</h2>
+        <p className="text-lg mb-10">{formatDateRange(event.start_at, event.end_at)}</p>
+        <Button asChild size="lg">
+          <Link to={to}>Voir l'exposition</Link>
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function VisitItem({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-sm text-muted-foreground mb-2">{title}</h3>
+      {children}
+    </div>
+  )
+}
 
 export function Home() {
-  const [data, setData] = useState<HomeData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const { data, loading, retry } = useLoad(async () => {
+    const [home, events, page] = await Promise.all([
+      publicApi.getHome(),
+      publicApi.getEvents(),
+      // Le texte et l'image sont un plus : leur absence ne bloque pas l'accueil.
+      publicApi.getPage('accueil').catch(() => null),
+    ])
+    // En cours, sinon la prochaine, sinon la dernière passée (l'API trie du plus récent au plus ancien).
+    const featured = home.current_event ?? home.upcoming_events[0] ?? events[0]
+    return { ...home, featured, page }
+  })
+  if (loading) return <Loading />
+  if (!data) return <LoadError onRetry={retry} />
 
-  useEffect(() => {
-    publicApi.getHome()
-      .then(setData)
-      .catch(console.error)
-      .finally(() => setLoading(false))
-  }, [])
-
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-      </div>
-    )
-  }
+  const { page, featured } = data
 
   return (
-    <>
-      <Helmet>
-        <title>Galerie Cheloudiakoff - Art Contemporain</title>
-        <meta name="description" content="Galerie Cheloudiakoff - Galerie d'art contemporain dediee a la decouverte et a la promotion d'artistes emergents et etablis." />
-      </Helmet>
+    <div className="-mb-12">
+      <Seo title="Art contemporain à Belfort" description="Galerie d'art contemporain à Belfort depuis 1989 : expositions, artistes et éditions." />
 
-      {/* Hero Section */}
-      <section className="relative bg-muted/30 pt-12 pb-24 md:pb-32 md:pt-12">
-        <div className="container">
-          <div className="max-w-3xl">
-            <h1 className="mb-8">
-              <img
-                src="/logo.png"
-                alt="Galerie Cheloudiakoff"
-                className="h-24 md:h-32 lg:h-40 w-auto"
-              />
-            </h1>
-            <p className="text-lg md:text-xl text-muted-foreground mb-8">
-              Un espace dedie a l'art contemporain, ou se rencontrent artistes
-              emergents et collectionneurs passionnes.
+      {/* Le panneau reprend le noir du logo, qui s'y fond. */}
+      <section className="bg-brand text-white grid md:grid-cols-2 md:h-[calc(100vh-4rem)] md:min-h-[560px]">
+        <div className="flex flex-col items-center justify-center text-center px-6 py-12 md:py-6">
+          <h1>
+            <img src="/logo.png" alt={gallery.name} className="h-[46vh] md:h-[62vh] w-auto" />
+          </h1>
+          {page?.body_md && (
+            <div className="text-white/75 md:text-lg mt-2">
+              <ReactMarkdown>{page.body_md}</ReactMarkdown>
+            </div>
+          )}
+        </div>
+        {page?.hero && (
+          <img
+            src={page.hero.url}
+            alt={page.hero.alt || ''}
+            className="w-full h-[60vh] md:h-full min-h-0 object-cover"
+          />
+        )}
+      </section>
+
+      {featured && <FeaturedEvent event={featured} />}
+
+      {data.featured_artists.length > 0 && (
+        <section className="container pb-16 md:pb-28">
+          <SectionTitle title="Artistes" to="/artistes" link="Tous les artistes" />
+          <div className={grid}>
+            {data.featured_artists.map((artist) => (
+              <Tile key={artist.id} to={`/artistes/${artist.slug}`} image={artist.portrait} title={artist.name} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {data.latest_posts.length > 0 && (
+        <section className="container pb-16 md:pb-28">
+          <SectionTitle title="Actualités" to="/actualites" link="Toutes les actualités" />
+          <ul className="divide-y border-y">
+            {data.latest_posts.map((post) => (
+              <li key={post.id}>
+                <Link
+                  to={`/actualites/${post.slug}`}
+                  className="group flex flex-col sm:flex-row sm:items-baseline gap-x-8 py-5"
+                >
+                  <span className="text-sm text-muted-foreground sm:w-40 shrink-0">
+                    {formatDate(post.published_at || post.created_at)}
+                  </span>
+                  <span className="text-lg group-hover:underline underline-offset-4">{post.title}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="bg-muted">
+        <div className="container py-16 md:py-24 grid md:grid-cols-2 gap-10 md:gap-20">
+          <div>
+            <h2 className="font-serif text-3xl md:text-4xl mb-6">Visiter la galerie</h2>
+            <p className="text-lg max-w-md mb-8">
+              250 m² d'exposition dans une ancienne brasserie de la fin du XIXe siècle.
             </p>
-            <div className="flex flex-wrap gap-4">
-              <Button asChild size="lg">
-                <Link to="/artistes">
-                  Decouvrir les artistes
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-              <Button variant="outline" size="lg" asChild>
-                <Link to="/evenements">Evenements</Link>
-              </Button>
-            </div>
+            <Button variant="outline" asChild>
+              <Link to="/galerie">Découvrir le lieu</Link>
+            </Button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-8 content-start">
+            <VisitItem title="Adresse">
+              {gallery.street}<br />{gallery.city}<br />
+              <a href={gallery.mapUrl} target="_blank" rel="noopener noreferrer" className="text-sm underline underline-offset-4 hover:no-underline">
+                Voir sur la carte
+              </a>
+            </VisitItem>
+            <VisitItem title="Ouverture">
+              {gallery.days}<br />{gallery.hours}<br />{gallery.appointment}
+            </VisitItem>
           </div>
         </div>
       </section>
 
-      {/* Current Event */}
-      {data?.current_event && (
-        <section className="py-16 bg-primary text-primary-foreground">
-          <div className="container">
-            <div className="flex items-center gap-2 mb-4">
-              <Calendar className="h-5 w-5" />
-              <span className="text-sm font-medium uppercase tracking-wider">
-                Exposition en cours
-              </span>
-            </div>
-            <div className="grid md:grid-cols-2 gap-8 items-center">
-              <div>
-                <h2 className="font-serif text-3xl md:text-4xl font-bold mb-4">
-                  {data.current_event.title}
-                </h2>
-                <p className="text-primary-foreground/80 mb-4">
-                  {formatDateRange(data.current_event.start_at, data.current_event.end_at)}
-                </p>
-                {data.current_event.location && (
-                  <p className="text-primary-foreground/80 mb-6">
-                    {data.current_event.location}
-                  </p>
-                )}
-                <Button variant="secondary" asChild>
-                  <Link to={`/evenements/${data.current_event.slug}`}>
-                    En savoir plus
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Link>
-                </Button>
-              </div>
-              {data.current_event.hero && (
-                <div className="aspect-[4/3] rounded-lg overflow-hidden">
-                  <img
-                    src={data.current_event.hero.url}
-                    alt={data.current_event.hero.alt || data.current_event.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Featured Artists */}
-      {data?.featured_artists && data.featured_artists.length > 0 && (
-        <section className="py-16">
-          <div className="container">
-            <div className="flex items-center justify-between mb-8">
-              <h2 className="font-serif text-2xl md:text-3xl font-bold">Artistes</h2>
-              <Button variant="ghost" asChild>
-                <Link to="/artistes">
-                  Voir tous
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-            </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {data.featured_artists.map((artist) => (
-                <Link key={artist.id} to={`/artistes/${artist.slug}`}>
-                  <Card className="overflow-hidden hover:shadow-lg transition-shadow">
-                    <div className="aspect-square bg-muted">
-                      {artist.portrait ? (
-                        <img
-                          src={artist.portrait.url}
-                          alt={artist.portrait.alt || artist.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                          <span className="text-4xl font-serif">{artist.name[0]}</span>
-                        </div>
-                      )}
-                    </div>
-                    <CardContent className="p-4">
-                      <h3 className="font-semibold">{artist.name}</h3>
-                    </CardContent>
-                  </Card>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Upcoming Events */}
-      {data?.upcoming_events && data.upcoming_events.length > 0 && (
-        <section className="py-16 bg-muted/30">
-          <div className="container">
-            <div className="flex items-center justify-between mb-8">
-              <h2 className="font-serif text-2xl md:text-3xl font-bold">
-                Prochains evenements
-              </h2>
-              <Button variant="ghost" asChild>
-                <Link to="/evenements">
-                  Voir tous
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-            </div>
-            <div className="grid md:grid-cols-3 gap-6">
-              {data.upcoming_events.map((event) => (
-                <Link key={event.id} to={`/evenements/${event.slug}`}>
-                  <Card className="overflow-hidden hover:shadow-lg transition-shadow h-full">
-                    {event.hero && (
-                      <div className="aspect-video">
-                        <img
-                          src={event.hero.url}
-                          alt={event.hero.alt || event.title}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    )}
-                    <CardContent className="p-4">
-                      <p className="text-sm text-muted-foreground mb-2">
-                        {formatDate(event.start_at)}
-                      </p>
-                      <h3 className="font-semibold mb-2">{event.title}</h3>
-                      {event.location && (
-                        <p className="text-sm text-muted-foreground">{event.location}</p>
-                      )}
-                    </CardContent>
-                  </Card>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Latest Posts */}
-      {data?.latest_posts && data.latest_posts.length > 0 && (
-        <section className="py-16">
-          <div className="container">
-            <div className="flex items-center justify-between mb-8">
-              <h2 className="font-serif text-2xl md:text-3xl font-bold">Actualites</h2>
-              <Button variant="ghost" asChild>
-                <Link to="/actualites">
-                  Voir toutes
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-            </div>
-            <div className="grid md:grid-cols-3 gap-6">
-              {data.latest_posts.map((post) => (
-                <Link key={post.id} to={`/actualites/${post.slug}`}>
-                  <Card className="overflow-hidden hover:shadow-lg transition-shadow h-full">
-                    {post.hero && (
-                      <div className="aspect-video">
-                        <img
-                          src={post.hero.url}
-                          alt={post.hero.alt || post.title}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    )}
-                    <CardContent className="p-4">
-                      <p className="text-sm text-muted-foreground mb-2">
-                        {formatDate(post.published_at || post.created_at)}
-                      </p>
-                      <h3 className="font-semibold">{post.title}</h3>
-                    </CardContent>
-                  </Card>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Labomaton CTA */}
-      <section className="py-16 bg-primary text-primary-foreground">
-        <div className="container text-center">
-          <h2 className="font-serif text-2xl md:text-3xl font-bold mb-4">
-            Labomaton
-          </h2>
-          <p className="text-primary-foreground/80 max-w-2xl mx-auto mb-8">
-            Bientot disponible : notre service d'impression photo haut de gamme.
-            Inscrivez-vous a la liste d'attente pour etre informe du lancement.
-          </p>
-          <Button variant="secondary" asChild size="lg">
-            <Link to="/labomaton">
-              En savoir plus
-              <ExternalLink className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
+      <section className="container py-12 md:py-16 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div>
+          <h2 className="font-serif text-2xl mb-2">Labomaton</h2>
+          <p className="text-muted-foreground">Bientôt : notre service d'impression photo haut de gamme.</p>
         </div>
+        <Button variant="outline" asChild>
+          <Link to="/labomaton">Être informé du lancement</Link>
+        </Button>
       </section>
-    </>
+    </div>
   )
 }

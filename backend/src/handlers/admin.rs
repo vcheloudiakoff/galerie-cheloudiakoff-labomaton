@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{AppError, AppResult},
+    extract::ValidatedJson,
     handlers::public::PaginationQuery,
     models::*,
     AppState,
@@ -32,7 +33,7 @@ pub async fn list_media(
 ) -> AppResult<Json<Vec<MediaWithArtist>>> {
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query.per_page.unwrap_or(50).min(500);
-    let offset = (page - 1) * per_page;
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let media = match (&query.folder, &query.artist_id) {
         (Some(folder), Some(artist_id)) => {
@@ -47,7 +48,7 @@ pub async fn list_media(
                 "#,
             )
             .bind(per_page as i64)
-            .bind(offset as i64)
+            .bind(offset)
             .bind(folder)
             .bind(artist_id)
             .fetch_all(&state.db)
@@ -65,7 +66,7 @@ pub async fn list_media(
                 "#,
             )
             .bind(per_page as i64)
-            .bind(offset as i64)
+            .bind(offset)
             .bind(folder)
             .fetch_all(&state.db)
             .await?
@@ -82,7 +83,7 @@ pub async fn list_media(
                 "#,
             )
             .bind(per_page as i64)
-            .bind(offset as i64)
+            .bind(offset)
             .bind(artist_id)
             .fetch_all(&state.db)
             .await?
@@ -98,7 +99,7 @@ pub async fn list_media(
                 "#,
             )
             .bind(per_page as i64)
-            .bind(offset as i64)
+            .bind(offset)
             .fetch_all(&state.db)
             .await?
         }
@@ -308,8 +309,8 @@ pub async fn list_artists(
     Query(query): Query<SearchQuery>,
 ) -> AppResult<Json<Vec<ArtistWithPortrait>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let artists = if let Some(search) = &query.q {
         let search_pattern = format!("%{}%", search);
@@ -323,7 +324,7 @@ pub async fn list_artists(
         )
         .bind(&search_pattern)
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     } else {
@@ -335,7 +336,7 @@ pub async fn list_artists(
             "#,
         )
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     };
@@ -380,7 +381,7 @@ pub async fn get_artist(
 
 pub async fn create_artist(
     State(state): State<AppState>,
-    Json(payload): Json<CreateArtistRequest>,
+    ValidatedJson(payload): ValidatedJson<CreateArtistRequest>,
 ) -> AppResult<Json<Artist>> {
     let slug = slug::slugify(&payload.name);
     let now = Utc::now();
@@ -415,7 +416,7 @@ pub async fn create_artist(
 pub async fn update_artist(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateArtistRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdateArtistRequest>,
 ) -> AppResult<Json<Artist>> {
     let now = Utc::now();
 
@@ -439,11 +440,11 @@ pub async fn update_artist(
         UPDATE artists
         SET name = COALESCE($2, name),
             slug = COALESCE($3, slug),
-            bio_md = COALESCE($4, bio_md),
-            portrait_media_id = COALESCE($5, portrait_media_id),
-            artsper_url = COALESCE($6, artsper_url),
-            website_url = COALESCE($7, website_url),
-            instagram_url = COALESCE($8, instagram_url),
+            bio_md = $4,
+            portrait_media_id = $5,
+            artsper_url = $6,
+            website_url = $7,
+            instagram_url = $8,
             published = COALESCE($9, published),
             published_at = $10,
             updated_at = $11
@@ -454,11 +455,11 @@ pub async fn update_artist(
     .bind(id)
     .bind(&payload.name)
     .bind(&new_slug)
-    .bind(&payload.bio_md)
-    .bind(&payload.portrait_media_id)
-    .bind(&payload.artsper_url)
-    .bind(&payload.website_url)
-    .bind(&payload.instagram_url)
+    .bind(payload.bio_md.unwrap_or(current.bio_md))
+    .bind(payload.portrait_media_id.unwrap_or(current.portrait_media_id))
+    .bind(payload.artsper_url.unwrap_or(current.artsper_url))
+    .bind(payload.website_url.unwrap_or(current.website_url))
+    .bind(payload.instagram_url.unwrap_or(current.instagram_url))
     .bind(payload.published)
     .bind(published_at)
     .bind(now)
@@ -517,13 +518,40 @@ pub async fn toggle_artist_publish(
 
 // ============ ARTWORKS ============
 
+/// Slug unique chez l'artiste : plusieurs oeuvres peuvent s'appeler "Sans titre"
+/// (sans-titre, sans-titre-2, ...). `table` vaut "artworks" ou "editions".
+async fn unique_slug(
+    state: &AppState,
+    table: &str,
+    artist_id: Uuid,
+    title: &str,
+    own_id: Option<Uuid>,
+) -> AppResult<String> {
+    let base = slug::slugify(title);
+    let taken: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT slug FROM {table} WHERE artist_id = $1 AND id IS DISTINCT FROM $2"
+    ))
+    .bind(artist_id)
+    .bind(own_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut candidate = base.clone();
+    let mut number = 2;
+    while taken.contains(&candidate) {
+        candidate = format!("{base}-{number}");
+        number += 1;
+    }
+    Ok(candidate)
+}
+
 pub async fn list_artworks(
     State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
 ) -> AppResult<Json<Vec<ArtworkWithMedia>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let artworks = if let Some(search) = &query.q {
         let search_pattern = format!("%{}%", search);
@@ -541,7 +569,7 @@ pub async fn list_artworks(
         )
         .bind(&search_pattern)
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     } else {
@@ -553,7 +581,7 @@ pub async fn list_artworks(
             "#,
         )
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     };
@@ -625,9 +653,9 @@ pub async fn get_artwork(
 
 pub async fn create_artwork(
     State(state): State<AppState>,
-    Json(payload): Json<CreateArtworkRequest>,
+    ValidatedJson(payload): ValidatedJson<CreateArtworkRequest>,
 ) -> AppResult<Json<Artwork>> {
-    let slug = slug::slugify(&payload.title);
+    let slug = unique_slug(&state, "artworks", payload.artist_id, &payload.title, None).await?;
     let now = Utc::now();
     let published_at = if payload.published.unwrap_or(false) {
         Some(now)
@@ -675,7 +703,7 @@ pub async fn create_artwork(
 pub async fn update_artwork(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateArtworkRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdateArtworkRequest>,
 ) -> AppResult<Json<Artwork>> {
     let now = Utc::now();
 
@@ -685,7 +713,13 @@ pub async fn update_artwork(
         .await?
         .ok_or_else(|| AppError::NotFound("Artwork not found".to_string()))?;
 
-    let new_slug = payload.title.as_ref().map(|t| slug::slugify(t));
+    let new_slug = if payload.title.is_some() || payload.artist_id.is_some() {
+        let artist_id = payload.artist_id.unwrap_or(current.artist_id);
+        let title = payload.title.as_deref().unwrap_or(&current.title);
+        Some(unique_slug(&state, "artworks", artist_id, title, Some(id)).await?)
+    } else {
+        None
+    };
 
     let published_at = match (current.published, payload.published) {
         (false, Some(true)) => Some(now),
@@ -699,11 +733,11 @@ pub async fn update_artwork(
         SET artist_id = COALESCE($2, artist_id),
             title = COALESCE($3, title),
             slug = COALESCE($4, slug),
-            year = COALESCE($5, year),
-            medium = COALESCE($6, medium),
-            dimensions = COALESCE($7, dimensions),
-            price_note = COALESCE($8, price_note),
-            artsper_url = COALESCE($9, artsper_url),
+            year = $5,
+            medium = $6,
+            dimensions = $7,
+            price_note = $8,
+            artsper_url = $9,
             published = COALESCE($10, published),
             published_at = $11,
             updated_at = $12
@@ -715,11 +749,11 @@ pub async fn update_artwork(
     .bind(&payload.artist_id)
     .bind(&payload.title)
     .bind(&new_slug)
-    .bind(&payload.year)
-    .bind(&payload.medium)
-    .bind(&payload.dimensions)
-    .bind(&payload.price_note)
-    .bind(&payload.artsper_url)
+    .bind(payload.year.unwrap_or(current.year))
+    .bind(payload.medium.unwrap_or(current.medium))
+    .bind(payload.dimensions.unwrap_or(current.dimensions))
+    .bind(payload.price_note.unwrap_or(current.price_note))
+    .bind(payload.artsper_url.unwrap_or(current.artsper_url))
     .bind(payload.published)
     .bind(published_at)
     .bind(now)
@@ -802,8 +836,8 @@ pub async fn list_events(
     Query(query): Query<SearchQuery>,
 ) -> AppResult<Json<Vec<EventWithDetails>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let events = if let Some(search) = &query.q {
         let search_pattern = format!("%{}%", search);
@@ -819,7 +853,7 @@ pub async fn list_events(
         )
         .bind(&search_pattern)
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     } else {
@@ -831,7 +865,7 @@ pub async fn list_events(
             "#,
         )
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     };
@@ -933,7 +967,7 @@ pub async fn get_event(
 
 pub async fn create_event(
     State(state): State<AppState>,
-    Json(payload): Json<CreateEventRequest>,
+    ValidatedJson(payload): ValidatedJson<CreateEventRequest>,
 ) -> AppResult<Json<Event>> {
     let slug = slug::slugify(&payload.title);
     let now = Utc::now();
@@ -978,7 +1012,7 @@ pub async fn create_event(
 pub async fn update_event(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateEventRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdateEventRequest>,
 ) -> AppResult<Json<Event>> {
     let now = Utc::now();
 
@@ -1002,10 +1036,10 @@ pub async fn update_event(
         SET title = COALESCE($2, title),
             slug = COALESCE($3, slug),
             start_at = COALESCE($4, start_at),
-            end_at = COALESCE($5, end_at),
-            location = COALESCE($6, location),
-            description_md = COALESCE($7, description_md),
-            hero_media_id = COALESCE($8, hero_media_id),
+            end_at = $5,
+            location = $6,
+            description_md = $7,
+            hero_media_id = $8,
             published = COALESCE($9, published),
             published_at = $10,
             updated_at = $11
@@ -1017,10 +1051,10 @@ pub async fn update_event(
     .bind(&payload.title)
     .bind(&new_slug)
     .bind(&payload.start_at)
-    .bind(&payload.end_at)
-    .bind(&payload.location)
-    .bind(&payload.description_md)
-    .bind(&payload.hero_media_id)
+    .bind(payload.end_at.unwrap_or(current.end_at))
+    .bind(payload.location.unwrap_or(current.location))
+    .bind(payload.description_md.unwrap_or(current.description_md))
+    .bind(payload.hero_media_id.unwrap_or(current.hero_media_id))
     .bind(payload.published)
     .bind(published_at)
     .bind(now)
@@ -1057,6 +1091,41 @@ pub async fn delete_event(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+pub async fn toggle_event_publish(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Event>> {
+    let current = sqlx::query_as::<_, Event>("SELECT * FROM events WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Event not found".to_string()))?;
+
+    let now = Utc::now();
+    let (new_published, published_at) = if current.published {
+        (false, None)
+    } else {
+        (true, Some(now))
+    };
+
+    let event = sqlx::query_as::<_, Event>(
+        r#"
+        UPDATE events
+        SET published = $2, published_at = $3, updated_at = $4
+        WHERE id = $1
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(new_published)
+    .bind(published_at)
+    .bind(now)
+    .fetch_one(&state.db)
+    .await?;
+
+    Ok(Json(event))
+}
+
 // ============ POSTS ============
 
 pub async fn list_posts(
@@ -1064,8 +1133,8 @@ pub async fn list_posts(
     Query(query): Query<SearchQuery>,
 ) -> AppResult<Json<Vec<PostWithHero>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let posts = if let Some(search) = &query.q {
         let search_pattern = format!("%{}%", search);
@@ -1079,7 +1148,7 @@ pub async fn list_posts(
         )
         .bind(&search_pattern)
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     } else {
@@ -1091,7 +1160,7 @@ pub async fn list_posts(
             "#,
         )
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     };
@@ -1136,7 +1205,7 @@ pub async fn get_post(
 
 pub async fn create_post(
     State(state): State<AppState>,
-    Json(payload): Json<CreatePostRequest>,
+    ValidatedJson(payload): ValidatedJson<CreatePostRequest>,
 ) -> AppResult<Json<Post>> {
     let slug = slug::slugify(&payload.title);
     let now = Utc::now();
@@ -1168,7 +1237,7 @@ pub async fn create_post(
 pub async fn update_post(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Json(payload): Json<UpdatePostRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdatePostRequest>,
 ) -> AppResult<Json<Post>> {
     let now = Utc::now();
 
@@ -1191,8 +1260,8 @@ pub async fn update_post(
         UPDATE posts
         SET title = COALESCE($2, title),
             slug = COALESCE($3, slug),
-            body_md = COALESCE($4, body_md),
-            hero_media_id = COALESCE($5, hero_media_id),
+            body_md = $4,
+            hero_media_id = $5,
             published = COALESCE($6, published),
             published_at = $7,
             updated_at = $8
@@ -1203,8 +1272,8 @@ pub async fn update_post(
     .bind(id)
     .bind(&payload.title)
     .bind(&new_slug)
-    .bind(&payload.body_md)
-    .bind(&payload.hero_media_id)
+    .bind(payload.body_md.unwrap_or(current.body_md))
+    .bind(payload.hero_media_id.unwrap_or(current.hero_media_id))
     .bind(payload.published)
     .bind(published_at)
     .bind(now)
@@ -1224,6 +1293,41 @@ pub async fn delete_post(
         .await?;
 
     Ok(Json(serde_json::json!({ "success": true })))
+}
+
+pub async fn toggle_post_publish(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Post>> {
+    let current = sqlx::query_as::<_, Post>("SELECT * FROM posts WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Post not found".to_string()))?;
+
+    let now = Utc::now();
+    let (new_published, published_at) = if current.published {
+        (false, None)
+    } else {
+        (true, Some(now))
+    };
+
+    let post = sqlx::query_as::<_, Post>(
+        r#"
+        UPDATE posts
+        SET published = $2, published_at = $3, updated_at = $4
+        WHERE id = $1
+        RETURNING *
+        "#,
+    )
+    .bind(id)
+    .bind(new_published)
+    .bind(published_at)
+    .bind(now)
+    .fetch_one(&state.db)
+    .await?;
+
+    Ok(Json(post))
 }
 
 // ============ PAGES ============
@@ -1274,16 +1378,22 @@ pub async fn get_page(
 pub async fn update_page(
     State(state): State<AppState>,
     Path(key): Path<String>,
-    Json(payload): Json<UpdatePageRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdatePageRequest>,
 ) -> AppResult<Json<Page>> {
     let now = Utc::now();
+
+    let current = sqlx::query_as::<_, Page>("SELECT * FROM pages WHERE key = $1")
+        .bind(&key)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Page not found".to_string()))?;
 
     let page = sqlx::query_as::<_, Page>(
         r#"
         UPDATE pages
         SET title = COALESCE($2, title),
-            body_md = COALESCE($3, body_md),
-            hero_media_id = COALESCE($4, hero_media_id),
+            body_md = $3,
+            hero_media_id = $4,
             updated_at = $5
         WHERE key = $1
         RETURNING *
@@ -1291,12 +1401,11 @@ pub async fn update_page(
     )
     .bind(&key)
     .bind(&payload.title)
-    .bind(&payload.body_md)
-    .bind(&payload.hero_media_id)
+    .bind(payload.body_md.unwrap_or(current.body_md))
+    .bind(payload.hero_media_id.unwrap_or(current.hero_media_id))
     .bind(now)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or_else(|| AppError::NotFound("Page not found".to_string()))?;
+    .fetch_one(&state.db)
+    .await?;
 
     Ok(Json(page))
 }
@@ -1308,8 +1417,8 @@ pub async fn list_messages(
     Query(query): Query<PaginationQuery>,
 ) -> AppResult<Json<Vec<ContactMessage>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(50).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(50).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let messages = sqlx::query_as::<_, ContactMessage>(
         r#"
@@ -1319,7 +1428,7 @@ pub async fn list_messages(
         "#,
     )
     .bind(per_page as i64)
-    .bind(offset as i64)
+    .bind(offset)
     .fetch_all(&state.db)
     .await?;
 
@@ -1329,7 +1438,7 @@ pub async fn list_messages(
 pub async fn update_message_status(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateContactStatusRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdateContactStatusRequest>,
 ) -> AppResult<Json<ContactMessage>> {
     let message = sqlx::query_as::<_, ContactMessage>(
         "UPDATE contact_messages SET status = $2 WHERE id = $1 RETURNING *",
@@ -1350,8 +1459,8 @@ pub async fn list_waitlist(
     Query(query): Query<PaginationQuery>,
 ) -> AppResult<Json<Vec<WaitlistEntry>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(50).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(50).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let entries = sqlx::query_as::<_, WaitlistEntry>(
         r#"
@@ -1361,7 +1470,7 @@ pub async fn list_waitlist(
         "#,
     )
     .bind(per_page as i64)
-    .bind(offset as i64)
+    .bind(offset)
     .fetch_all(&state.db)
     .await?;
 
@@ -1409,8 +1518,8 @@ pub async fn list_editions(
     Query(query): Query<SearchQuery>,
 ) -> AppResult<Json<Vec<EditionWithMedia>>> {
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).min(100);
-    let offset = (page - 1) * per_page;
+    let per_page = query.per_page.unwrap_or(20).min(500);
+    let offset = (page as i64 - 1) * per_page as i64;
 
     let editions = if let Some(search) = &query.q {
         let search_pattern = format!("%{}%", search);
@@ -1429,7 +1538,7 @@ pub async fn list_editions(
         )
         .bind(&search_pattern)
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     } else {
@@ -1441,7 +1550,7 @@ pub async fn list_editions(
             "#,
         )
         .bind(per_page as i64)
-        .bind(offset as i64)
+        .bind(offset)
         .fetch_all(&state.db)
         .await?
     };
@@ -1513,9 +1622,9 @@ pub async fn get_edition(
 
 pub async fn create_edition(
     State(state): State<AppState>,
-    Json(payload): Json<CreateEditionRequest>,
+    ValidatedJson(payload): ValidatedJson<CreateEditionRequest>,
 ) -> AppResult<Json<Edition>> {
-    let slug = slug::slugify(&payload.title);
+    let slug = unique_slug(&state, "editions", payload.artist_id, &payload.title, None).await?;
     let now = Utc::now();
     let published_at = if payload.published.unwrap_or(false) {
         Some(now)
@@ -1564,7 +1673,7 @@ pub async fn create_edition(
 pub async fn update_edition(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateEditionRequest>,
+    ValidatedJson(payload): ValidatedJson<UpdateEditionRequest>,
 ) -> AppResult<Json<Edition>> {
     let now = Utc::now();
 
@@ -1574,7 +1683,13 @@ pub async fn update_edition(
         .await?
         .ok_or_else(|| AppError::NotFound("Edition not found".to_string()))?;
 
-    let new_slug = payload.title.as_ref().map(|t| slug::slugify(t));
+    let new_slug = if payload.title.is_some() || payload.artist_id.is_some() {
+        let artist_id = payload.artist_id.unwrap_or(current.artist_id);
+        let title = payload.title.as_deref().unwrap_or(&current.title);
+        Some(unique_slug(&state, "editions", artist_id, title, Some(id)).await?)
+    } else {
+        None
+    };
 
     let published_at = match (current.published, payload.published) {
         (false, Some(true)) => Some(now),
@@ -1588,12 +1703,12 @@ pub async fn update_edition(
         SET artist_id = COALESCE($2, artist_id),
             title = COALESCE($3, title),
             slug = COALESCE($4, slug),
-            year = COALESCE($5, year),
-            medium = COALESCE($6, medium),
-            dimensions = COALESCE($7, dimensions),
-            edition_size = COALESCE($8, edition_size),
-            price_note = COALESCE($9, price_note),
-            artsper_url = COALESCE($10, artsper_url),
+            year = $5,
+            medium = $6,
+            dimensions = $7,
+            edition_size = $8,
+            price_note = $9,
+            artsper_url = $10,
             published = COALESCE($11, published),
             published_at = $12,
             updated_at = $13
@@ -1605,12 +1720,12 @@ pub async fn update_edition(
     .bind(&payload.artist_id)
     .bind(&payload.title)
     .bind(&new_slug)
-    .bind(&payload.year)
-    .bind(&payload.medium)
-    .bind(&payload.dimensions)
-    .bind(&payload.edition_size)
-    .bind(&payload.price_note)
-    .bind(&payload.artsper_url)
+    .bind(payload.year.unwrap_or(current.year))
+    .bind(payload.medium.unwrap_or(current.medium))
+    .bind(payload.dimensions.unwrap_or(current.dimensions))
+    .bind(payload.edition_size.unwrap_or(current.edition_size))
+    .bind(payload.price_note.unwrap_or(current.price_note))
+    .bind(payload.artsper_url.unwrap_or(current.artsper_url))
     .bind(payload.published)
     .bind(published_at)
     .bind(now)

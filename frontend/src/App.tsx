@@ -1,5 +1,8 @@
 import { Routes, Route } from 'react-router-dom'
 
+import { NotFound } from '@/components/public/ui'
+import { ScrollToTop } from '@/components/ScrollToTop'
+
 // Layouts
 import { PublicLayout } from '@/components/layout/PublicLayout'
 import { AdminLayout } from '@/components/layout/AdminLayout'
@@ -33,6 +36,8 @@ import { AdminWaitlist } from '@/pages/admin/Waitlist'
 
 function App() {
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       {/* Public Routes */}
       <Route element={<PublicLayout />}>
@@ -48,6 +53,7 @@ function App() {
         <Route path="/actualites/:slug" element={<NewsDetail />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/labomaton" element={<Labomaton />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
 
       {/* Admin Routes */}
@@ -65,6 +71,7 @@ function App() {
         <Route path="waitlist" element={<AdminWaitlist />} />
       </Route>
     </Routes>
+    </>
   )
 }
 

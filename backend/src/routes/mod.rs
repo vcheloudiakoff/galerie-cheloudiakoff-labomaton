@@ -1,10 +1,14 @@
 use axum::{
+    extract::DefaultBodyLimit,
     middleware,
     routing::{delete, get, post, put},
     Router,
 };
 
 use crate::{auth, handlers, AppState};
+
+/// Taille maximale d'une image envoyee (la limite par defaut d'Axum est de 2 Mo).
+pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 
 pub fn api_routes() -> Router<AppState> {
     Router::new()
@@ -42,7 +46,10 @@ fn admin_routes() -> Router<AppState> {
         // Media
         .route("/media", get(handlers::admin::list_media))
         .route("/media/folders", get(handlers::admin::list_media_folders))
-        .route("/media", post(handlers::admin::upload_media))
+        .route(
+            "/media",
+            post(handlers::admin::upload_media).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
         .route("/media/:id", put(handlers::admin::update_media))
         .route("/media/:id", delete(handlers::admin::delete_media))
         // Artists
@@ -71,12 +78,20 @@ fn admin_routes() -> Router<AppState> {
         .route("/events/:id", get(handlers::admin::get_event))
         .route("/events/:id", put(handlers::admin::update_event))
         .route("/events/:id", delete(handlers::admin::delete_event))
+        .route(
+            "/events/:id/publish",
+            post(handlers::admin::toggle_event_publish),
+        )
         // Posts
         .route("/posts", get(handlers::admin::list_posts))
         .route("/posts", post(handlers::admin::create_post))
         .route("/posts/:id", get(handlers::admin::get_post))
         .route("/posts/:id", put(handlers::admin::update_post))
         .route("/posts/:id", delete(handlers::admin::delete_post))
+        .route(
+            "/posts/:id/publish",
+            post(handlers::admin::toggle_post_publish),
+        )
         // Editions
         .route("/editions", get(handlers::admin::list_editions))
         .route("/editions", post(handlers::admin::create_edition))

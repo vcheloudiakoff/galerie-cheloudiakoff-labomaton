@@ -15,10 +15,23 @@ import type {
 
 const API_BASE = '/api'
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message)
     this.name = 'ApiError'
+  }
+}
+
+function errorMessage(status: number, endpoint: string): string {
+  if (endpoint === '/auth/login' && status === 401) return 'Email ou mot de passe incorrect.'
+  switch (status) {
+    case 401: return 'Session expirée, reconnectez-vous.'
+    case 404: return 'Élément introuvable.'
+    case 409: return 'Ce nom est déjà utilisé.'
+    case 413: return 'Fichier trop lourd (25 Mo maximum).'
+    case 400:
+    case 422: return 'Certaines informations sont invalides, vérifiez le formulaire.'
+    default: return 'Une erreur est survenue, réessayez.'
   }
 }
 
@@ -49,8 +62,12 @@ async function request<T>(
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Unknown error' }))
-    throw new ApiError(response.status, error.error || 'Request failed')
+    // Session expirée : on renvoie vers la connexion plutôt que d'échouer en silence.
+    if (response.status === 401 && token && endpoint.startsWith('/admin')) {
+      localStorage.removeItem('token')
+      window.location.assign('/admin/login')
+    }
+    throw new ApiError(response.status, errorMessage(response.status, endpoint))
   }
 
   if (response.status === 204) {
@@ -75,22 +92,22 @@ export const auth = {
 export const publicApi = {
   getHome: () => request<HomeData>('/public/home'),
 
-  getArtists: (page = 1, perPage = 20) =>
+  getArtists: (page = 1, perPage = 500) =>
     request<ArtistWithPortrait[]>(`/public/artists?page=${page}&per_page=${perPage}`),
 
   getArtist: (slug: string) =>
     request<ArtistDetailResponse>(`/public/artists/${slug}`),
 
-  getEditions: (page = 1, perPage = 100) =>
+  getEditions: (page = 1, perPage = 500) =>
     request<EditionWithMedia[]>(`/public/editions?page=${page}&per_page=${perPage}`),
 
-  getEvents: (page = 1, perPage = 20) =>
+  getEvents: (page = 1, perPage = 500) =>
     request<EventWithDetails[]>(`/public/events?page=${page}&per_page=${perPage}`),
 
   getEvent: (slug: string) =>
     request<EventWithDetails>(`/public/events/${slug}`),
 
-  getPosts: (page = 1, perPage = 20) =>
+  getPosts: (page = 1, perPage = 500) =>
     request<PostWithHero[]>(`/public/posts?page=${page}&per_page=${perPage}`),
 
   getPost: (slug: string) =>
@@ -115,7 +132,7 @@ export const publicApi = {
 // Admin API
 export const adminApi = {
   // Media
-  listMedia: (page = 1, perPage = 50, folder?: string, artistId?: string) => {
+  listMedia: (page = 1, perPage = 500, folder?: string, artistId?: string) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
     if (folder) params.set('folder', folder)
     if (artistId) params.set('artist_id', artistId)
@@ -148,7 +165,7 @@ export const adminApi = {
     request<{ success: boolean }>(`/admin/media/${id}`, { method: 'DELETE' }),
 
   // Artists
-  listArtists: (search?: string, page = 1, perPage = 20) => {
+  listArtists: (search?: string, page = 1, perPage = 500) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
     if (search) params.set('q', search)
     return request<ArtistWithPortrait[]>(`/admin/artists?${params}`)
@@ -176,7 +193,7 @@ export const adminApi = {
     request<ArtistWithPortrait>(`/admin/artists/${id}/publish`, { method: 'POST' }),
 
   // Artworks
-  listArtworks: (search?: string, page = 1, perPage = 20) => {
+  listArtworks: (search?: string, page = 1, perPage = 500) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
     if (search) params.set('q', search)
     return request<ArtworkWithMedia[]>(`/admin/artworks?${params}`)
@@ -204,7 +221,7 @@ export const adminApi = {
     request<ArtworkWithMedia>(`/admin/artworks/${id}/publish`, { method: 'POST' }),
 
   // Editions
-  listEditions: (search?: string, page = 1, perPage = 20) => {
+  listEditions: (search?: string, page = 1, perPage = 500) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
     if (search) params.set('q', search)
     return request<EditionWithMedia[]>(`/admin/editions?${params}`)
@@ -232,7 +249,7 @@ export const adminApi = {
     request<EditionWithMedia>(`/admin/editions/${id}/publish`, { method: 'POST' }),
 
   // Events
-  listEvents: (search?: string, page = 1, perPage = 20) => {
+  listEvents: (search?: string, page = 1, perPage = 500) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
     if (search) params.set('q', search)
     return request<EventWithDetails[]>(`/admin/events?${params}`)
@@ -256,8 +273,11 @@ export const adminApi = {
   deleteEvent: (id: string) =>
     request<{ success: boolean }>(`/admin/events/${id}`, { method: 'DELETE' }),
 
+  toggleEventPublish: (id: string) =>
+    request<EventWithDetails>(`/admin/events/${id}/publish`, { method: 'POST' }),
+
   // Posts
-  listPosts: (search?: string, page = 1, perPage = 20) => {
+  listPosts: (search?: string, page = 1, perPage = 500) => {
     const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
     if (search) params.set('q', search)
     return request<PostWithHero[]>(`/admin/posts?${params}`)
@@ -281,6 +301,9 @@ export const adminApi = {
   deletePost: (id: string) =>
     request<{ success: boolean }>(`/admin/posts/${id}`, { method: 'DELETE' }),
 
+  togglePostPublish: (id: string) =>
+    request<PostWithHero>(`/admin/posts/${id}/publish`, { method: 'POST' }),
+
   // Pages
   listPages: () =>
     request<PageWithHero[]>('/admin/pages'),
@@ -295,7 +318,7 @@ export const adminApi = {
     }),
 
   // Messages
-  listMessages: (page = 1, perPage = 50) =>
+  listMessages: (page = 1, perPage = 500) =>
     request<ContactMessage[]>(`/admin/messages?page=${page}&per_page=${perPage}`),
 
   updateMessageStatus: (id: string, status: string) =>
@@ -305,8 +328,14 @@ export const adminApi = {
     }),
 
   // Waitlist
-  listWaitlist: (page = 1, perPage = 50) =>
+  listWaitlist: (page = 1, perPage = 500) =>
     request<WaitlistEntry[]>(`/admin/waitlist?page=${page}&per_page=${perPage}`),
 
-  exportWaitlist: () => `${API_BASE}/admin/waitlist/export`,
+  exportWaitlist: async () => {
+    const response = await fetch(`${API_BASE}/admin/waitlist/export`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+    })
+    if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, ''))
+    return response.blob()
+  },
 }

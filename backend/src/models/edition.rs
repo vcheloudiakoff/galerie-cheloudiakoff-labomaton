@@ -54,13 +54,19 @@ pub struct UpdateEditionRequest {
     pub artist_id: Option<Uuid>,
     #[validate(length(min = 1, message = "Title is required"))]
     pub title: Option<String>,
-    pub year: Option<i32>,
-    pub medium: Option<String>,
-    pub dimensions: Option<String>,
-    pub edition_size: Option<String>,
-    pub price_note: Option<String>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub year: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub medium: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub dimensions: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub edition_size: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub price_note: Option<Option<String>>,
     #[validate(url(message = "Invalid Artsper URL"))]
-    pub artsper_url: Option<String>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub artsper_url: Option<Option<String>>,
     pub media_ids: Option<Vec<Uuid>>,
     pub published: Option<bool>,
 }

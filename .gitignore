@@ -34,3 +34,7 @@ Cargo.lock
 
 # Database
 *.sql.backup
+
+# Tests
+test-results/
+playwright-report/

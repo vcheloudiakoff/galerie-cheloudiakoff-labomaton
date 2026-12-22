@@ -1,0 +1,236 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { HelmetProvider } from 'react-helmet-async'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '@/App'
+
+const common = { published: true, published_at: '2026-01-01T10:00:00Z', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' }
+const media = { id: 'm1', filename: 'a.jpg', url: 'http://img/a.jpg', alt: 'Image test', artist_id: 'a1', artist_name: 'Alice', created_at: common.created_at }
+const alice = { ...common, id: 'a1', name: 'Alice', slug: 'alice', bio_md: 'Bio Alice', portrait_media_id: 'm1', portrait: media }
+const bruno = { ...common, id: 'a2', name: 'Bruno', slug: 'bruno', bio_md: 'Bio Bruno', portrait_media_id: null, portrait: null }
+const artwork = { ...common, id: 'w1', artist_id: 'a1', title: 'Fébrile', slug: 'febrile', year: 2025, medium: 'Huile', dimensions: '10 x 10 cm', media: [media], artist_name: 'Alice', artist_slug: 'alice' }
+const edition = { ...artwork, id: 'e1', title: 'Tirage', slug: 'tirage', edition_size: '10 ex.' }
+const event = { ...common, id: 'v1', title: 'Expo test', slug: 'expo', start_at: '2020-01-01T10:00:00Z', end_at: null, location: 'Belfort', description_md: 'Texte expo', hero: media, artists: [alice] }
+const post = { ...common, id: 'p1', title: 'Article test', slug: 'article', body_md: 'Corps article', hero: null }
+const page = { key: 'galerie', title: 'La Galerie', body_md: 'Depuis 1989', hero: null, updated_at: common.created_at }
+const message = { id: 'c1', name: 'Zoé', email: 'zoe@example.com', message: 'Bonjour', status: 'new', created_at: common.created_at }
+
+const responses: Record<string, unknown> = {
+  '/api/auth/me': { id: 'u1', email: 'admin@example.com', role: 'admin' },
+  '/api/public/home': { current_event: event, upcoming_events: [], featured_artists: [alice], latest_posts: [post] },
+  '/api/public/artists': [alice, bruno],
+  '/api/public/artists/alice': { ...alice, artworks: [artwork], editions: [edition] },
+  '/api/public/editions': [edition],
+  '/api/public/events': [event],
+  '/api/public/events/expo': event,
+  '/api/public/posts': [post],
+  '/api/public/posts/article': post,
+  '/api/public/pages/galerie': page,
+  '/api/public/pages/accueil': { ...page, key: 'accueil', body_md: 'Phrase accueil', hero: media },
+  '/api/public/contact': message,
+  '/api/public/waitlist': { success: true, message: 'ok' },
+  '/api/admin/artists': [alice, bruno],
+  '/api/admin/artworks': [artwork],
+  '/api/admin/editions': [edition],
+  '/api/admin/events': [event],
+  '/api/admin/posts': [post],
+  '/api/admin/media': [media],
+  '/api/admin/pages': [page],
+  '/api/admin/messages': [message],
+  '/api/admin/waitlist': [{ id: 'l1', email: 'liste@example.com', source: null, created_at: common.created_at }],
+}
+
+let calls: { method: string; path: string; body?: Record<string, unknown>; auth?: string }[]
+let failing: Record<string, number>
+
+beforeEach(() => {
+  calls = []
+  failing = {}
+  localStorage.clear()
+  window.scrollTo = vi.fn() as never
+  // Absent de jsdom, requis par les interrupteurs Radix.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const path = url.split('?')[0]
+    const method = init.method ?? 'GET'
+    calls.push({
+      method,
+      path,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+      auth: (init.headers as Record<string, string>)?.Authorization,
+    })
+    if (path.endsWith('/export')) return new Response('email\n')
+    const status = failing[`${method} ${path}`] ?? (method === 'GET' && !(path in responses) ? 404 : 200)
+    return new Response(JSON.stringify(status === 200 ? responses[path] ?? {} : { error: 'x' }), { status })
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+function open(path: string, admin = false) {
+  if (admin) localStorage.setItem('token', 'jeton')
+  return render(
+    <HelmetProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </HelmetProvider>
+  )
+}
+
+describe('pages publiques', () => {
+  it.each([
+    ['/', 'Expo test'],
+    ['/', 'Phrase accueil'],
+    ['/galerie', 'Depuis 1989'],
+    ['/artistes', 'Bruno'],
+    ['/artistes/alice', 'Fébrile'],
+    ['/artistes/alice/oeuvres/febrile', '10 x 10 cm'],
+    ['/editions', '10 ex.'],
+    ['/evenements', 'En ce moment'],
+    ['/evenements/expo', 'Texte expo'],
+    ['/actualites', 'Article test'],
+    ['/actualites/article', 'Corps article'],
+    ['/contact', 'Jeudi, vendredi, samedi'],
+    ['/labomaton', "S'inscrire"],
+    ['/artistes/inconnu', 'Artiste introuvable'],
+    ['/artistes/alice/oeuvres/inconnue', 'Œuvre introuvable'],
+    ['/evenements/inconnu', 'Événement introuvable'],
+    ['/actualites/inconnu', 'Article introuvable'],
+    ['/nimporte-quoi', 'Page introuvable'],
+  ])('%s affiche « %s »', async (path, text) => {
+    open(path)
+    const main = await screen.findByRole('main')
+    expect((await within(main).findAllByText(text, { exact: false })).length).toBeGreaterThan(0)
+  })
+
+  it('propose de réessayer quand le serveur ne répond pas', async () => {
+    failing['GET /api/public/artists'] = 500
+    open('/artistes')
+    const retry = await screen.findByText('Réessayer')
+    failing = {}
+    fireEvent.click(retry)
+    await screen.findByText('Bruno')
+  })
+
+  it('envoie le formulaire de contact une fois valide', async () => {
+    open('/contact')
+    fireEvent.click(screen.getByText('Envoyer'))
+    await screen.findByText('Email invalide')
+    expect(calls).toHaveLength(0)
+
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Zoé' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'zoe@example.com' } })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Bonjour la galerie' } })
+    fireEvent.click(screen.getByText('Envoyer'))
+    await screen.findByText('Message envoyé')
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/api/public/contact', body: { name: 'Zoé' } })
+  })
+
+  it("inscrit à la liste d'attente", async () => {
+    open('/labomaton')
+    fireEvent.change(screen.getByLabelText('Votre email'), { target: { value: 'zoe@example.com' } })
+    fireEvent.click(screen.getByText("S'inscrire"))
+    await screen.findByText(/nous vous préviendrons/)
+  })
+})
+
+describe('admin', () => {
+  it('renvoie vers la connexion sans jeton', async () => {
+    open('/admin/artistes')
+    await screen.findByText('Se connecter')
+  })
+
+  it("affiche l'erreur de connexion en français", async () => {
+    failing['POST /api/auth/login'] = 401
+    open('/admin/login')
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'a@example.com' } })
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'mauvais' } })
+    fireEvent.click(screen.getByText('Se connecter'))
+    await screen.findByText('Email ou mot de passe incorrect.')
+  })
+
+  it.each([
+    ['/admin', 'Nouveaux messages'],
+    ['/admin/artistes', 'Bruno'],
+    ['/admin/oeuvres', 'Fébrile'],
+    ['/admin/editions', 'Tirage'],
+    ['/admin/evenements', 'Expo test'],
+    ['/admin/actualites', 'Article test'],
+    ['/admin/medias', 'Tous les artistes (1)'],
+    ['/admin/pages', 'La Galerie'],
+    ['/admin/messages', 'Zoé'],
+    ['/admin/waitlist', 'liste@example.com'],
+  ])('%s affiche « %s »', async (path, text) => {
+    open(path, true)
+    await screen.findByText(text)
+  })
+
+  it('le tableau de bord compte tous les éléments', async () => {
+    open('/admin', true)
+    await waitFor(() => expect(screen.getAllByRole('link', { name: '2 Artistes' })).toHaveLength(1))
+  })
+
+  it.each([
+    ['/admin/artistes', '/api/admin/artists/a1'],
+    ['/admin/oeuvres', '/api/admin/artworks/w1'],
+    ['/admin/editions', '/api/admin/editions/e1'],
+    ['/admin/evenements', '/api/admin/events/v1'],
+    ['/admin/actualites', '/api/admin/posts/p1'],
+  ])('%s : publier, modifier, supprimer', async (path, api) => {
+    vi.stubGlobal('confirm', () => true)
+    open(path, true)
+    fireEvent.click((await screen.findAllByText('Publié'))[0])
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'POST', path: `${api}/publish` })))
+
+    fireEvent.click(screen.getAllByLabelText('Modifier')[0])
+    fireEvent.click(await screen.findByText('Enregistrer'))
+    await screen.findByText('Enregistré')
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'PUT', path: api }))
+
+    fireEvent.click((await screen.findAllByLabelText('Supprimer'))[0])
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: api })))
+  })
+
+  it("n'enregistre jamais les données d'un élément sur un autre", async () => {
+    open('/admin/artistes', true)
+    fireEvent.click((await screen.findAllByLabelText('Modifier'))[0])
+    await screen.findByDisplayValue('Alice')
+    fireEvent.click(screen.getByText('Annuler'))
+    fireEvent.click((await screen.findAllByLabelText('Modifier'))[1])
+    await screen.findByDisplayValue('Bruno')
+    fireEvent.click(screen.getByText('Enregistrer'))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/admin/artists/a2', body: { name: 'Bruno' } }))
+  })
+
+  it('un champ vidé est bien effacé', async () => {
+    open('/admin/oeuvres', true)
+    fireEvent.click((await screen.findAllByLabelText('Modifier'))[0])
+    fireEvent.change(await screen.findByDisplayValue('Huile'), { target: { value: '' } })
+    fireEvent.click(screen.getByText('Enregistrer'))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ medium: null, year: 2025 }))
+  })
+
+  it("montre l'erreur et garde le formulaire quand l'enregistrement échoue", async () => {
+    failing['PUT /api/admin/artists/a1'] = 409
+    open('/admin/artistes', true)
+    fireEvent.click((await screen.findAllByLabelText('Modifier'))[0])
+    fireEvent.click(await screen.findByText('Enregistrer'))
+    expect((await screen.findByRole('alert')).textContent).toBe('Ce nom est déjà utilisé.')
+    screen.getByDisplayValue('Alice')
+  })
+
+  it("exporte la liste d'attente avec le jeton dans l'en-tête", async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    open('/admin/waitlist', true)
+    fireEvent.click(await screen.findByText('Exporter CSV'))
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
+    expect(calls.at(-1)).toMatchObject({ path: '/api/admin/waitlist/export', auth: 'Bearer jeton' })
+  })
+})

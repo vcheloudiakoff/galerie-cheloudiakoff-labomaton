@@ -3,6 +3,7 @@ import { Helmet } from 'react-helmet-async'
 import { Download } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notifyError } from '@/components/ui/toaster'
 import { formatDate } from '@/lib/utils'
 import type { WaitlistEntry } from '@/types'
 
@@ -13,25 +14,33 @@ export function AdminWaitlist() {
   useEffect(() => {
     adminApi.listWaitlist()
       .then(setEntries)
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }, [])
 
-  const handleExport = () => {
-    const token = localStorage.getItem('token')
-    window.open(`${adminApi.exportWaitlist()}?token=${token}`, '_blank')
+  const handleExport = async () => {
+    try {
+      const url = URL.createObjectURL(await adminApi.exportWaitlist())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'liste-attente-labomaton.csv'
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      notifyError(error)
+    }
   }
 
   return (
     <>
       <Helmet>
-        <title>Waitlist Labomaton - Admin</title>
+        <title>Liste d'attente Labomaton - Admin</title>
       </Helmet>
 
       <div>
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
-            <h1 className="text-2xl font-bold">Waitlist Labomaton</h1>
+            <h1 className="text-2xl font-semibold">Liste d'attente Labomaton</h1>
             <p className="text-muted-foreground">
               {entries.length} inscription{entries.length > 1 ? 's' : ''}
             </p>

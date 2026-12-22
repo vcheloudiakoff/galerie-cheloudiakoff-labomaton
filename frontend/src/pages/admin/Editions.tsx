@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { Plus, Search, Pencil, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notify, notifyError } from '@/components/ui/toaster'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MultiMediaPicker } from '@/components/admin/MediaPicker'
+import { RowActions } from '@/components/admin/RowActions'
 import type { EditionWithMedia, ArtistWithPortrait, Media } from '@/types'
 
 export function AdminEditions() {
@@ -29,7 +31,7 @@ export function AdminEditions() {
         setEditions(editionsData)
         setArtists(artistsData)
       })
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }
 
@@ -39,28 +41,28 @@ export function AdminEditions() {
   }, [search])
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette edition ?')) return
+    if (!confirm('Supprimer cette édition ?')) return
     try {
       await adminApi.deleteEdition(id)
       setEditions(editions.filter(e => e.id !== id))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   const handleSave = async (data: Partial<EditionWithMedia> & { media_ids?: string[] }) => {
     try {
       if (editing) {
-        const updated = await adminApi.updateEdition(editing.id, data)
-        setEditions(editions.map(e => e.id === updated.id ? updated : e))
+        await adminApi.updateEdition(editing.id, data)
       } else {
-        const created = await adminApi.createEdition(data)
-        setEditions([created, ...editions])
+        await adminApi.createEdition(data)
       }
       setEditing(null)
       setCreating(false)
+      notify('Enregistré')
+      loadEditions()
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
@@ -69,26 +71,26 @@ export function AdminEditions() {
       const updated = await adminApi.toggleEditionPublish(edition.id)
       setEditions(editions.map(e => e.id === updated.id ? { ...e, published: updated.published, published_at: updated.published_at } : e))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   return (
     <>
       <Helmet>
-        <title>Editions - Admin</title>
+        <title>Éditions - Admin</title>
       </Helmet>
 
       <div>
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Editions</h1>
-          <Button onClick={() => setCreating(true)}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl font-semibold">Éditions</h1>
+          <Button onClick={() => { setEditing(null); setCreating(true) }}>
             <Plus className="h-4 w-4 mr-2" />
             Nouvelle
           </Button>
         </div>
 
-        <div className="flex gap-4 mb-6">
+        <div className={creating || editing ? 'hidden' : 'flex flex-col sm:flex-row gap-4 mb-6'}>
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -112,6 +114,7 @@ export function AdminEditions() {
 
         {(creating || editing) && (
           <EditionForm
+            key={editing?.id ?? 'new'}
             edition={editing}
             artists={artists}
             onSave={handleSave}
@@ -119,12 +122,12 @@ export function AdminEditions() {
           />
         )}
 
-        {loading ? (
+        {creating || editing ? null : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
           </div>
         ) : editions.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">Aucune edition</p>
+          <p className="text-muted-foreground text-center py-12">Aucune édition</p>
         ) : (
           <div className="space-y-2">
             {editions
@@ -132,11 +135,11 @@ export function AdminEditions() {
               .map((edition) => (
               <div
                 key={edition.id}
-                className="flex items-center gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
+                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
               >
                 <div
                   className="flex items-center gap-4 flex-1 min-w-0 cursor-pointer"
-                  onClick={() => window.open(`/artistes/${edition.artist_slug}`, '_blank')}
+                  onClick={() => setEditing(edition)}
                 >
                   <div className="w-16 h-16 rounded overflow-hidden bg-muted flex-shrink-0">
                     {edition.media?.[0] ? (
@@ -147,7 +150,7 @@ export function AdminEditions() {
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-muted-foreground text-xs">
-                        No img
+                        Pas d'image
                       </div>
                     )}
                   </div>
@@ -159,33 +162,13 @@ export function AdminEditions() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleTogglePublish(edition)}
-                  >
-                    {edition.published ? (
-                      <Eye className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <EyeOff className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setEditing(edition)}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleDelete(edition.id)}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                <RowActions
+                  published={edition.published}
+                  href={`/artistes/${edition.artist_slug}`}
+                  onToggle={() => handleTogglePublish(edition)}
+                  onEdit={() => setEditing(edition)}
+                  onDelete={() => handleDelete(edition.id)}
+                />
               </div>
             ))}
           </div>
@@ -223,12 +206,12 @@ function EditionForm({
     onSave({
       artist_id: artistId,
       title,
-      year: year ? parseInt(year) : undefined,
-      medium: medium || undefined,
-      dimensions: dimensions || undefined,
-      edition_size: editionSize || undefined,
-      price_note: priceNote || undefined,
-      artsper_url: artsperUrl || undefined,
+      year: year ? parseInt(year) : null,
+      medium: medium || null,
+      dimensions: dimensions || null,
+      edition_size: editionSize || null,
+      price_note: priceNote || null,
+      artsper_url: artsperUrl || null,
       published,
       media_ids: mediaIds,
     })
@@ -242,14 +225,14 @@ function EditionForm({
   return (
     <Card className="mb-6">
       <CardHeader>
-        <CardTitle>{edition ? 'Modifier' : 'Nouvelle edition'}</CardTitle>
+        <CardTitle>{edition ? 'Modifier' : 'Nouvelle édition'}</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <MultiMediaPicker
             value={mediaIds}
             onChange={handleMediaChange}
-            label="Images de l'edition"
+            label="Images de l'édition"
             previews={mediaPreviews}
             artistId={artistId}
             artists={artists.map(a => ({ id: a.id, name: a.name }))}
@@ -264,7 +247,7 @@ function EditionForm({
                 required
                 className="w-full h-10 rounded-md border border-input bg-background px-3"
               >
-                <option value="">Selectionner...</option>
+                <option value="">Sélectionner...</option>
                 {artists.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
@@ -282,7 +265,7 @@ function EditionForm({
 
           <div className="grid md:grid-cols-4 gap-4">
             <div className="space-y-2">
-              <Label>Annee</Label>
+              <Label>Année</Label>
               <Input
                 type="number"
                 value={year}
@@ -318,7 +301,7 @@ function EditionForm({
 
           <div className="grid md:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>Note prix</Label>
+              <Label>Prix</Label>
               <Input
                 value={priceNote}
                 onChange={(e) => setPriceNote(e.target.value)}
@@ -341,7 +324,7 @@ function EditionForm({
               checked={published}
               onCheckedChange={setPublished}
             />
-            <Label>Publie</Label>
+            <Label>Publié</Label>
           </div>
 
           <div className="flex gap-2">

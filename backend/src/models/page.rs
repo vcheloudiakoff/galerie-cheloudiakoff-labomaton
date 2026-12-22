@@ -26,6 +26,8 @@ pub struct PageWithHero {
 pub struct UpdatePageRequest {
     #[validate(length(min = 1, message = "Title is required"))]
     pub title: Option<String>,
-    pub body_md: Option<String>,
-    pub hero_media_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub body_md: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub hero_media_id: Option<Option<Uuid>>,
 }

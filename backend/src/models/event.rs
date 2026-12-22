@@ -48,10 +48,14 @@ pub struct UpdateEventRequest {
     #[validate(length(min = 1, message = "Title is required"))]
     pub title: Option<String>,
     pub start_at: Option<DateTime<Utc>>,
-    pub end_at: Option<DateTime<Utc>>,
-    pub location: Option<String>,
-    pub description_md: Option<String>,
-    pub hero_media_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub end_at: Option<Option<DateTime<Utc>>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub location: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub description_md: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::nullable")]
+    pub hero_media_id: Option<Option<Uuid>>,
     pub artist_ids: Option<Vec<Uuid>>,
     pub published: Option<bool>,
 }

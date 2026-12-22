@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { Plus, Search, Pencil, Trash2, Eye, EyeOff, Images, Upload, X, Check } from 'lucide-react'
+import { Plus, Search, Images, Upload, X, Check } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notify, notifyError } from '@/components/ui/toaster'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MultiMediaPicker } from '@/components/admin/MediaPicker'
+import { RowActions } from '@/components/admin/RowActions'
 import type { ArtworkWithMedia, ArtistWithPortrait, Media } from '@/types'
 
 export function AdminArtworks() {
@@ -30,7 +32,7 @@ export function AdminArtworks() {
         setArtworks(artworksData)
         setArtists(artistsData)
       })
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }
 
@@ -40,28 +42,28 @@ export function AdminArtworks() {
   }, [search])
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette oeuvre ?')) return
+    if (!confirm('Supprimer cette œuvre ?')) return
     try {
       await adminApi.deleteArtwork(id)
       setArtworks(artworks.filter(a => a.id !== id))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   const handleSave = async (data: Partial<ArtworkWithMedia> & { media_ids?: string[] }) => {
     try {
       if (editing) {
-        const updated = await adminApi.updateArtwork(editing.id, data)
-        setArtworks(artworks.map(a => a.id === updated.id ? updated : a))
+        await adminApi.updateArtwork(editing.id, data)
       } else {
-        const created = await adminApi.createArtwork(data)
-        setArtworks([created, ...artworks])
+        await adminApi.createArtwork(data)
       }
       setEditing(null)
       setCreating(false)
+      notify('Enregistré')
+      loadArtworks()
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
@@ -76,32 +78,32 @@ export function AdminArtworks() {
       const updated = await adminApi.toggleArtworkPublish(artwork.id)
       setArtworks(artworks.map(a => a.id === updated.id ? { ...a, published: updated.published, published_at: updated.published_at } : a))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   return (
     <>
       <Helmet>
-        <title>Oeuvres - Admin</title>
+        <title>Œuvres - Admin</title>
       </Helmet>
 
       <div>
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Oeuvres</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl font-semibold">Œuvres</h1>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setBatchMode(true)}>
               <Images className="h-4 w-4 mr-2" />
-              Creation en lot
+              Création en lot
             </Button>
-            <Button onClick={() => setCreating(true)}>
+            <Button onClick={() => { setEditing(null); setCreating(true) }}>
               <Plus className="h-4 w-4 mr-2" />
               Nouvelle
             </Button>
           </div>
         </div>
 
-        <div className="flex gap-4 mb-6">
+        <div className={creating || editing || batchMode ? 'hidden' : 'flex flex-col sm:flex-row gap-4 mb-6'}>
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -133,6 +135,7 @@ export function AdminArtworks() {
 
         {(creating || editing) && (
           <ArtworkForm
+            key={editing?.id ?? 'new'}
             artwork={editing}
             artists={artists}
             onSave={handleSave}
@@ -140,12 +143,12 @@ export function AdminArtworks() {
           />
         )}
 
-        {loading ? (
+        {creating || editing || batchMode ? null : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
           </div>
         ) : artworks.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">Aucune oeuvre</p>
+          <p className="text-muted-foreground text-center py-12">Aucune œuvre</p>
         ) : (
           <div className="space-y-2">
             {artworks
@@ -153,11 +156,11 @@ export function AdminArtworks() {
               .map((artwork) => (
               <div
                 key={artwork.id}
-                className="flex items-center gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
+                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
               >
                 <div
                   className="flex items-center gap-4 flex-1 min-w-0 cursor-pointer"
-                  onClick={() => window.open(`/artistes/${artwork.artist_slug}`, '_blank')}
+                  onClick={() => setEditing(artwork)}
                 >
                   <div className="w-16 h-16 rounded overflow-hidden bg-muted flex-shrink-0">
                     {artwork.media?.[0] ? (
@@ -168,7 +171,7 @@ export function AdminArtworks() {
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-muted-foreground text-xs">
-                        No img
+                        Pas d'image
                       </div>
                     )}
                   </div>
@@ -179,34 +182,13 @@ export function AdminArtworks() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleTogglePublish(artwork)}
-                    title={artwork.published ? 'Depublier' : 'Publier'}
-                  >
-                    {artwork.published ? (
-                      <Eye className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <EyeOff className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setEditing(artwork)}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleDelete(artwork.id)}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                <RowActions
+                  published={artwork.published}
+                  href={`/artistes/${artwork.artist_slug}/oeuvres/${artwork.slug}`}
+                  onToggle={() => handleTogglePublish(artwork)}
+                  onEdit={() => setEditing(artwork)}
+                  onDelete={() => handleDelete(artwork.id)}
+                />
               </div>
             ))}
           </div>
@@ -243,11 +225,11 @@ function ArtworkForm({
     onSave({
       artist_id: artistId,
       title,
-      year: year ? parseInt(year) : undefined,
-      medium: medium || undefined,
-      dimensions: dimensions || undefined,
-      price_note: priceNote || undefined,
-      artsper_url: artsperUrl || undefined,
+      year: year ? parseInt(year) : null,
+      medium: medium || null,
+      dimensions: dimensions || null,
+      price_note: priceNote || null,
+      artsper_url: artsperUrl || null,
       published,
       media_ids: mediaIds,
     })
@@ -261,14 +243,14 @@ function ArtworkForm({
   return (
     <Card className="mb-6">
       <CardHeader>
-        <CardTitle>{artwork ? 'Modifier' : 'Nouvelle oeuvre'}</CardTitle>
+        <CardTitle>{artwork ? 'Modifier' : 'Nouvelle œuvre'}</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <MultiMediaPicker
             value={mediaIds}
             onChange={handleMediaChange}
-            label="Images de l'oeuvre"
+            label="Images de l'œuvre"
             previews={mediaPreviews}
             artistId={artistId}
             artists={artists.map(a => ({ id: a.id, name: a.name }))}
@@ -283,7 +265,7 @@ function ArtworkForm({
                 required
                 className="w-full h-10 rounded-md border border-input bg-background px-3"
               >
-                <option value="">Selectionner...</option>
+                <option value="">Sélectionner...</option>
                 {artists.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
@@ -301,7 +283,7 @@ function ArtworkForm({
 
           <div className="grid md:grid-cols-4 gap-4">
             <div className="space-y-2">
-              <Label>Annee</Label>
+              <Label>Année</Label>
               <Input
                 type="number"
                 value={year}
@@ -326,7 +308,7 @@ function ArtworkForm({
               />
             </div>
             <div className="space-y-2">
-              <Label>Note prix</Label>
+              <Label>Prix</Label>
               <Input
                 value={priceNote}
                 onChange={(e) => setPriceNote(e.target.value)}
@@ -350,7 +332,7 @@ function ArtworkForm({
               checked={published}
               onCheckedChange={setPublished}
             />
-            <Label>Publie</Label>
+            <Label>Publié</Label>
           </div>
 
           <div className="flex gap-2">
@@ -387,7 +369,7 @@ function BatchArtworkCreator({
     setArtistId(newArtistId)
     setSelectedMedia([])
     if (newArtistId) {
-      adminApi.listMedia(1, 500, undefined, newArtistId).then(setMedia).catch(console.error)
+      adminApi.listMedia(1, 500, undefined, newArtistId).then(setMedia).catch(notifyError)
     } else {
       setMedia([])
     }
@@ -407,7 +389,7 @@ function BatchArtworkCreator({
       setMedia([...uploaded, ...media])
       setSelectedMedia([...selectedMedia, ...uploaded.map(m => m.id)])
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setUploading(false)
     }
@@ -461,7 +443,7 @@ function BatchArtworkCreator({
       }
       onComplete()
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setCreating(false)
     }
@@ -472,14 +454,14 @@ function BatchArtworkCreator({
   return (
     <Card className="mb-6">
       <CardHeader>
-        <CardTitle>Creation en lot</CardTitle>
+        <CardTitle>Création en lot</CardTitle>
       </CardHeader>
       <CardContent>
         {step === 'select' ? (
           <div className="space-y-4">
             {/* Artist selection */}
             <div className="space-y-2">
-              <Label>1. Selectionnez l'artiste *</Label>
+              <Label>1. Sélectionnez l'artiste *</Label>
               <select
                 value={artistId}
                 onChange={(e) => handleArtistChange(e.target.value)}
@@ -496,7 +478,7 @@ function BatchArtworkCreator({
               <>
                 {/* Upload zone */}
                 <div className="space-y-2">
-                  <Label>2. Uploadez ou selectionnez des images</Label>
+                  <Label>2. Importez ou selectionnez des images</Label>
                   <div className="flex gap-2 mb-3">
                     <label className="cursor-pointer">
                       <input
@@ -509,7 +491,7 @@ function BatchArtworkCreator({
                       />
                       <div className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors">
                         <Upload className="h-4 w-4" />
-                        <span>{uploading ? 'Upload...' : 'Uploader des images'}</span>
+                        <span>{uploading ? 'Envoi…' : 'Importer des images'}</span>
                       </div>
                     </label>
                     {media.length > 0 && (
@@ -529,7 +511,7 @@ function BatchArtworkCreator({
                   {/* Media grid */}
                   {media.length === 0 ? (
                     <p className="text-muted-foreground text-center py-8 border rounded-lg">
-                      Aucune image pour {selectedArtist?.name}. Uploadez des images ci-dessus.
+                      Aucune image pour {selectedArtist?.name}. Importez des images ci-dessus.
                     </p>
                   ) : (
                     <div className="grid grid-cols-6 gap-2 max-h-[400px] overflow-y-auto p-2 border rounded-lg">
@@ -578,7 +560,7 @@ function BatchArtworkCreator({
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Modifiez les titres si necessaire. Chaque image creera une oeuvre pour {selectedArtist?.name}.
+              Modifiez les titres si nécessaire. Chaque image créera une œuvre pour {selectedArtist?.name}.
             </p>
 
             <div className="space-y-3 max-h-[400px] overflow-y-auto">
@@ -596,7 +578,7 @@ function BatchArtworkCreator({
                       <Input
                         value={titles[mediaId] || ''}
                         onChange={(e) => setTitles({ ...titles, [mediaId]: e.target.value })}
-                        placeholder="Titre de l'oeuvre"
+                        placeholder="Titre de l'œuvre"
                       />
                     </div>
                     <Button
@@ -620,7 +602,7 @@ function BatchArtworkCreator({
                 onClick={handleCreate}
                 disabled={creating || selectedMedia.length === 0}
               >
-                {creating ? 'Creation...' : `Creer ${selectedMedia.length} oeuvres`}
+                {creating ? 'Création...' : `Créer ${selectedMedia.length} œuvres`}
               </Button>
               <Button type="button" variant="outline" onClick={() => setStep('select')}>
                 Retour

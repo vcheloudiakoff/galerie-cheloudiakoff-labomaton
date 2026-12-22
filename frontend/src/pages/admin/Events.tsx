@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { Plus, Search, Pencil, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notify, notifyError } from '@/components/ui/toaster'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -10,7 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MediaPicker } from '@/components/admin/MediaPicker'
 import { ArtistPicker } from '@/components/admin/ArtistPicker'
 import { MarkdownEditor } from '@/components/admin/MarkdownEditor'
-import { formatDateRange } from '@/lib/utils'
+import { formatDateRange, toLocalInput } from '@/lib/utils'
+import { RowActions } from '@/components/admin/RowActions'
 import type { EventWithDetails, Media, ArtistWithPortrait } from '@/types'
 
 export function AdminEvents() {
@@ -24,7 +26,7 @@ export function AdminEvents() {
     setLoading(true)
     adminApi.listEvents(search || undefined)
       .then(setEvents)
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }
 
@@ -34,47 +36,56 @@ export function AdminEvents() {
   }, [search])
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cet evenement ?')) return
+    if (!confirm('Supprimer cet événement ?')) return
     try {
       await adminApi.deleteEvent(id)
       setEvents(events.filter(e => e.id !== id))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
+    }
+  }
+
+  const handleTogglePublish = async (event: EventWithDetails) => {
+    try {
+      const updated = await adminApi.toggleEventPublish(event.id)
+      setEvents(events.map(e => e.id === updated.id ? { ...e, published: updated.published, published_at: updated.published_at } : e))
+    } catch (error) {
+      notifyError(error)
     }
   }
 
   const handleSave = async (data: Partial<EventWithDetails> & { artist_ids?: string[] }) => {
     try {
       if (editing) {
-        const updated = await adminApi.updateEvent(editing.id, data)
-        setEvents(events.map(e => e.id === updated.id ? updated : e))
+        await adminApi.updateEvent(editing.id, data)
       } else {
-        const created = await adminApi.createEvent(data)
-        setEvents([created, ...events])
+        await adminApi.createEvent(data)
       }
       setEditing(null)
       setCreating(false)
+      notify('Enregistré')
+      loadEvents()
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   return (
     <>
       <Helmet>
-        <title>Evenements - Admin</title>
+        <title>Événements - Admin</title>
       </Helmet>
 
       <div>
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Evenements</h1>
-          <Button onClick={() => setCreating(true)}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl font-semibold">Événements</h1>
+          <Button onClick={() => { setEditing(null); setCreating(true) }}>
             <Plus className="h-4 w-4 mr-2" />
             Nouveau
           </Button>
         </div>
 
-        <div className="relative mb-6">
+        <div className={creating || editing ? 'hidden' : 'relative mb-6'}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Rechercher..."
@@ -86,55 +97,42 @@ export function AdminEvents() {
 
         {(creating || editing) && (
           <EventForm
+            key={editing?.id ?? 'new'}
             event={editing}
             onSave={handleSave}
             onCancel={() => { setEditing(null); setCreating(false) }}
           />
         )}
 
-        {loading ? (
+        {creating || editing ? null : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
           </div>
         ) : events.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">Aucun evenement</p>
+          <p className="text-muted-foreground text-center py-12">Aucun événement</p>
         ) : (
           <div className="space-y-2">
             {events.map((event) => (
               <div
                 key={event.id}
-                className="flex items-center gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
+                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
               >
                 <div
                   className="flex-1 min-w-0 cursor-pointer"
-                  onClick={() => window.open(`/evenements/${event.slug}`, '_blank')}
+                  onClick={() => setEditing(event)}
                 >
                   <h3 className="font-semibold truncate">{event.title}</h3>
                   <p className="text-sm text-muted-foreground">
                     {formatDateRange(event.start_at, event.end_at)}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  {event.published ? (
-                    <Eye className="h-4 w-4 text-green-500" />
-                  ) : (
-                    <EyeOff className="h-4 w-4 text-muted-foreground" />
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setEditing(event)}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleDelete(event.id)}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                <RowActions
+                  published={event.published}
+                  href={`/evenements/${event.slug}`}
+                  onToggle={() => handleTogglePublish(event)}
+                  onEdit={() => setEditing(event)}
+                  onDelete={() => handleDelete(event.id)}
+                />
               </div>
             ))}
           </div>
@@ -154,8 +152,8 @@ function EventForm({
   onCancel: () => void
 }) {
   const [title, setTitle] = useState(event?.title || '')
-  const [startAt, setStartAt] = useState(event?.start_at?.slice(0, 16) || '')
-  const [endAt, setEndAt] = useState(event?.end_at?.slice(0, 16) || '')
+  const [startAt, setStartAt] = useState(toLocalInput(event?.start_at))
+  const [endAt, setEndAt] = useState(toLocalInput(event?.end_at))
   const [location, setLocation] = useState(event?.location || '')
   const [description, setDescription] = useState(event?.description_md || '')
   const [published, setPublished] = useState(event?.published || false)
@@ -169,9 +167,9 @@ function EventForm({
     onSave({
       title,
       start_at: new Date(startAt).toISOString(),
-      end_at: endAt ? new Date(endAt).toISOString() : undefined,
-      location: location || undefined,
-      description_md: description || undefined,
+      end_at: endAt ? new Date(endAt).toISOString() : null,
+      location: location || null,
+      description_md: description || null,
       published,
       hero_media_id: heroId,
       artist_ids: artistIds,
@@ -191,7 +189,7 @@ function EventForm({
   return (
     <Card className="mb-6">
       <CardHeader>
-        <CardTitle>{event ? 'Modifier' : 'Nouvel evenement'}</CardTitle>
+        <CardTitle>{event ? 'Modifier' : 'Nouvel événement'}</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -199,7 +197,7 @@ function EventForm({
             <MediaPicker
               value={heroId}
               onChange={handleHeroChange}
-              label="Image hero"
+              label="Image principale"
               preview={hero}
             />
             <div className="space-y-4">
@@ -214,7 +212,7 @@ function EventForm({
 
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label>Date de debut *</Label>
+                  <Label>Date de début *</Label>
                   <Input
                     type="datetime-local"
                     value={startAt}
@@ -237,7 +235,7 @@ function EventForm({
                 <Input
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Galerie Cheloudiakoff, Paris"
+                  placeholder="Galerie Cheloudiakoff, Belfort"
                 />
               </div>
             </div>
@@ -246,7 +244,7 @@ function EventForm({
           <ArtistPicker
             value={artistIds}
             onChange={handleArtistsChange}
-            label="Artistes de l'evenement"
+            label="Artistes de l'événement"
             previews={artistPreviews}
           />
 
@@ -262,7 +260,7 @@ function EventForm({
               checked={published}
               onCheckedChange={setPublished}
             />
-            <Label>Publie</Label>
+            <Label>Publié</Label>
           </div>
 
           <div className="flex gap-2">

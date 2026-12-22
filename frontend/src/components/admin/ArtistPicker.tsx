@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Plus, X, Users } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notifyError } from '@/components/ui/toaster'
 import {
   Dialog,
   DialogContent,
@@ -34,7 +35,7 @@ export function ArtistPicker({ value, onChange, label = 'Artistes', previews = [
       const data = await adminApi.listArtists(undefined, 1, 100)
       setArtists(data)
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     } finally {
       setLoading(false)
     }
@@ -120,7 +121,7 @@ export function ArtistPicker({ value, onChange, label = 'Artistes', previews = [
             <DialogTitle>
               <div className="flex items-center gap-2">
                 <Users className="h-5 w-5" />
-                Selectionner des artistes ({selected.length})
+                Sélectionner des artistes ({selected.length})
               </div>
             </DialogTitle>
           </DialogHeader>

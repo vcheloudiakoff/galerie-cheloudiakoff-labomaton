@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { Plus, Search, Pencil, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { adminApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { notify, notifyError } from '@/components/ui/toaster'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MediaPicker } from '@/components/admin/MediaPicker'
 import { MarkdownEditor } from '@/components/admin/MarkdownEditor'
+import { RowActions } from '@/components/admin/RowActions'
 import type { ArtistWithPortrait, Media } from '@/types'
 
 export function AdminArtists() {
@@ -22,7 +24,7 @@ export function AdminArtists() {
     setLoading(true)
     adminApi.listArtists(search || undefined)
       .then(setArtists)
-      .catch(console.error)
+      .catch(notifyError)
       .finally(() => setLoading(false))
   }
 
@@ -36,33 +38,33 @@ export function AdminArtists() {
       const updated = await adminApi.toggleArtistPublish(artist.id)
       setArtists(artists.map(a => a.id === updated.id ? { ...a, ...updated } : a))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cet artiste ?')) return
+    if (!confirm('Supprimer cet artiste, avec toutes ses œuvres et éditions ?')) return
     try {
       await adminApi.deleteArtist(id)
       setArtists(artists.filter(a => a.id !== id))
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
   const handleSave = async (data: Partial<ArtistWithPortrait>) => {
     try {
       if (editing) {
-        const updated = await adminApi.updateArtist(editing.id, data)
-        setArtists(artists.map(a => a.id === updated.id ? updated : a))
+        await adminApi.updateArtist(editing.id, data)
       } else {
-        const created = await adminApi.createArtist(data)
-        setArtists([created, ...artists])
+        await adminApi.createArtist(data)
       }
       setEditing(null)
       setCreating(false)
+      notify('Enregistré')
+      loadArtists()
     } catch (error) {
-      console.error(error)
+      notifyError(error)
     }
   }
 
@@ -73,16 +75,16 @@ export function AdminArtists() {
       </Helmet>
 
       <div>
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Artistes</h1>
-          <Button onClick={() => setCreating(true)}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl font-semibold">Artistes</h1>
+          <Button onClick={() => { setEditing(null); setCreating(true) }}>
             <Plus className="h-4 w-4 mr-2" />
             Nouveau
           </Button>
         </div>
 
         {/* Search */}
-        <div className="relative mb-6">
+        <div className={creating || editing ? 'hidden' : 'relative mb-6'}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Rechercher..."
@@ -95,6 +97,7 @@ export function AdminArtists() {
         {/* Form */}
         {(creating || editing) && (
           <ArtistForm
+            key={editing?.id ?? 'new'}
             artist={editing}
             onSave={handleSave}
             onCancel={() => { setEditing(null); setCreating(false) }}
@@ -102,7 +105,7 @@ export function AdminArtists() {
         )}
 
         {/* List */}
-        {loading ? (
+        {creating || editing ? null : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
           </div>
@@ -113,11 +116,11 @@ export function AdminArtists() {
             {artists.map((artist) => (
               <div
                 key={artist.id}
-                className="flex items-center gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
+                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
               >
                 <div
                   className="flex items-center gap-4 flex-1 min-w-0 cursor-pointer"
-                  onClick={() => window.open(`/artistes/${artist.slug}`, '_blank')}
+                  onClick={() => setEditing(artist)}
                 >
                   <div className="w-12 h-12 rounded-full overflow-hidden bg-muted flex-shrink-0">
                     {artist.portrait ? (
@@ -137,48 +140,13 @@ export function AdminArtists() {
                     <p className="text-sm text-muted-foreground">/{artist.slug}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      handleTogglePublish(artist)
-                    }}
-                  >
-                    {artist.published ? (
-                      <Eye className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <EyeOff className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setEditing(artist)
-                    }}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      handleDelete(artist.id)
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                <RowActions
+                  published={artist.published}
+                  href={`/artistes/${artist.slug}`}
+                  onToggle={() => handleTogglePublish(artist)}
+                  onEdit={() => setEditing(artist)}
+                  onDelete={() => handleDelete(artist.id)}
+                />
               </div>
             ))}
           </div>
@@ -210,10 +178,10 @@ function ArtistForm({
     e.preventDefault()
     onSave({
       name,
-      bio_md: bio || undefined,
-      artsper_url: artsperUrl || undefined,
-      website_url: websiteUrl || undefined,
-      instagram_url: instagramUrl || undefined,
+      bio_md: bio || null,
+      artsper_url: artsperUrl || null,
+      website_url: websiteUrl || null,
+      instagram_url: instagramUrl || null,
       published,
       portrait_media_id: portraitId,
     })
@@ -292,7 +260,7 @@ function ArtistForm({
               checked={published}
               onCheckedChange={setPublished}
             />
-            <Label>Publie</Label>
+            <Label>Publié</Label>
           </div>
 
           <div className="flex gap-2">
