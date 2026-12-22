@@ -20,6 +20,9 @@ import { News } from '@/pages/public/News'
 import { NewsDetail } from '@/pages/public/NewsDetail'
 import { Contact } from '@/pages/public/Contact'
 import { Labomaton } from '@/pages/public/Labomaton'
+import { LabStudio } from '@/pages/public/LabStudio'
+import { LabCart } from '@/pages/public/LabCart'
+import { LabOrderPage } from '@/pages/public/LabOrder'
 
 // Admin Pages
 import { Login } from '@/pages/admin/Login'
@@ -32,6 +35,8 @@ import { AdminPosts } from '@/pages/admin/Posts'
 import { AdminMedia } from '@/pages/admin/Media'
 import { AdminPages } from '@/pages/admin/Pages'
 import { AdminMessages } from '@/pages/admin/Messages'
+import { AdminLabOrders } from '@/pages/admin/LabOrders'
+import { AdminLabCatalog } from '@/pages/admin/LabCatalog'
 import { AdminWaitlist } from '@/pages/admin/Waitlist'
 
 function App() {
@@ -53,6 +58,9 @@ function App() {
         <Route path="/actualites/:slug" element={<NewsDetail />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/labomaton" element={<Labomaton />} />
+        <Route path="/labomaton/creer" element={<LabStudio />} />
+        <Route path="/labomaton/panier" element={<LabCart />} />
+        <Route path="/labomaton/commande/:token" element={<LabOrderPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
 
@@ -68,6 +76,8 @@ function App() {
         <Route path="medias" element={<AdminMedia />} />
         <Route path="pages" element={<AdminPages />} />
         <Route path="messages" element={<AdminMessages />} />
+        <Route path="commandes" element={<AdminLabOrders />} />
+        <Route path="labomaton" element={<AdminLabCatalog />} />
         <Route path="waitlist" element={<AdminWaitlist />} />
       </Route>
     </Routes>

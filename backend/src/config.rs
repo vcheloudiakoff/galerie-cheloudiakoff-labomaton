@@ -17,6 +17,11 @@ pub struct Config {
 }
 
 impl Config {
+    /// Bucket des photos envoyees par les clients, jamais accessible publiquement.
+    pub fn private_bucket(&self) -> String {
+        format!("{}-prive", self.s3_bucket)
+    }
+
     pub fn from_env() -> Result<Self, env::VarError> {
         Ok(Self {
             database_url: env::var("DATABASE_URL")?,

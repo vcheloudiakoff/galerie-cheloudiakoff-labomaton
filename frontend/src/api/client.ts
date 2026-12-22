@@ -12,6 +12,7 @@ import type {
   ArtworkWithMedia,
   EditionWithMedia,
 } from '@/types'
+import type { Crop, LabCatalog, LabOrder, LabPhoto, LabStatus, PublicLabOrder } from '@/lib/lab'
 
 const API_BASE = '/api'
 
@@ -28,7 +29,7 @@ function errorMessage(status: number, endpoint: string): string {
     case 401: return 'Session expirée, reconnectez-vous.'
     case 404: return 'Élément introuvable.'
     case 409: return 'Ce nom est déjà utilisé.'
-    case 413: return 'Fichier trop lourd (25 Mo maximum).'
+    case 413: return `Fichier trop lourd (${endpoint.startsWith('/public/lab') ? 60 : 25} Mo maximum).`
     case 400:
     case 422: return 'Certaines informations sont invalides, vérifiez le formulaire.'
     default: return 'Une erreur est survenue, réessayez.'
@@ -75,6 +76,37 @@ async function request<T>(
   }
 
   return response.json()
+}
+
+async function requestBlob(endpoint: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+  })
+  if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, endpoint))
+  return response.blob()
+}
+
+export type LabOrderRequest = {
+  name: string
+  email: string
+  phone: string | null
+  delivery: 'pickup' | 'shipping'
+  address: string | null
+  postal_code: string | null
+  city: string | null
+  note: string | null
+  total_cents: number
+  items: {
+    photo_id: string
+    format_id: string
+    landscape: boolean
+    paper_id: string
+    frame_id: string | null
+    mat: boolean
+    rotation: number
+    crop: Crop
+    quantity: number
+  }[]
 }
 
 // Auth
@@ -127,6 +159,19 @@ export const publicApi = {
       method: 'POST',
       body: JSON.stringify({ email, source }),
     }),
+
+  getLabCatalog: () => request<LabCatalog>('/public/lab/catalog'),
+
+  uploadLabPhoto: (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return request<LabPhoto>('/public/lab/photos', { method: 'POST', body })
+  },
+
+  createLabOrder: (order: LabOrderRequest) =>
+    request<PublicLabOrder>('/public/lab/orders', { method: 'POST', body: JSON.stringify(order) }),
+
+  getLabOrder: (token: string) => request<PublicLabOrder>(`/public/lab/orders/${token}`),
 }
 
 // Admin API
@@ -331,11 +376,17 @@ export const adminApi = {
   listWaitlist: (page = 1, perPage = 500) =>
     request<WaitlistEntry[]>(`/admin/waitlist?page=${page}&per_page=${perPage}`),
 
-  exportWaitlist: async () => {
-    const response = await fetch(`${API_BASE}/admin/waitlist/export`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-    })
-    if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, ''))
-    return response.blob()
-  },
+  exportWaitlist: () => requestBlob('/admin/waitlist/export'),
+
+  // Labomaton
+  updateLabCatalog: (catalog: LabCatalog) =>
+    request<LabCatalog>('/admin/lab/catalog', { method: 'PUT', body: JSON.stringify(catalog) }),
+
+  listLabOrders: (page = 1, perPage = 500) =>
+    request<LabOrder[]>(`/admin/lab/orders?page=${page}&per_page=${perPage}`),
+
+  updateLabOrderStatus: (id: string, status: LabStatus) =>
+    request<LabOrder>(`/admin/lab/orders/${id}/status`, { method: 'PUT', body: JSON.stringify({ status }) }),
+
+  getLabPhoto: (id: string) => requestBlob(`/admin/lab/photos/${id}`),
 }

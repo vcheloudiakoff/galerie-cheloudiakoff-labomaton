@@ -13,6 +13,8 @@ import {
   Palette,
   FileImage,
   BookCopy,
+  Package,
+  Frame,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -31,6 +33,8 @@ const sidebarLinks = [
   { to: '/admin/medias', icon: FileImage, label: 'Médias' },
   { to: '/admin/pages', icon: Image, label: 'Pages' },
   { to: '/admin/messages', icon: Mail, label: 'Messages' },
+  { to: '/admin/commandes', icon: Package, label: 'Commandes' },
+  { to: '/admin/labomaton', icon: Frame, label: 'Labomaton' },
   { to: '/admin/waitlist', icon: ListOrdered, label: "Liste d'attente" },
 ]
 
@@ -61,7 +65,7 @@ export function AdminLayout() {
           <p className="text-xs text-muted-foreground mt-1">Administration</p>
         </div>
         <Separator />
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-y-auto p-4 space-y-1">
           {sidebarLinks.map((link) => (
             <NavLink
               key={link.to}

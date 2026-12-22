@@ -163,10 +163,10 @@ export function Home() {
       <section className="container py-12 md:py-16 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h2 className="font-serif text-2xl mb-2">Labomaton</h2>
-          <p className="text-muted-foreground">Bientôt : notre service d'impression photo haut de gamme.</p>
+          <p className="text-muted-foreground">Vos photos imprimées et encadrées par la galerie.</p>
         </div>
         <Button variant="outline" asChild>
-          <Link to="/labomaton">Être informé du lancement</Link>
+          <Link to="/labomaton">Découvrir Labomaton</Link>
         </Button>
       </section>
     </div>

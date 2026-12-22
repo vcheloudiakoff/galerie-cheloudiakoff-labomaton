@@ -478,22 +478,24 @@ Plan: Galerie Cheloudiakoff + Labomaton
  8. Seed admin user
 
  ---
- Phase 2 (Spec Labomaton)
+ Phase 2 (Labomaton)
 
- Fonctionnalites futures
+ Etape 1 - Demande de tirage (fait)
 
- - Upload photo client
- - Configurateur cadre/impression
- - Preview temps reel
- - Panier et commande
- - Paiement (Stripe)
- - Suivi commande
- - Dashboard client
+ - Upload photo client, controle de la definition selon le format
+ - Configurateur interactif : cadrage, papier, cadre, passe-partout, vue au mur
+ - Panier multi-tirages, retrait ou livraison, page de suivi
+ - Admin : commandes, fichier recadre a imprimer, catalogue et prix
 
- Non implemente Phase 1
+ Etape 2 - Vente en ligne
 
- - Aucune logique metier Labomaton
- - Juste page presentation + waitlist
+ - Prix definitifs, formats et cadres valides par la galerie
+ - Paiement (Stripe), emails automatiques, CGV et politique de confidentialite
+ - Limitation des envois par visiteur
+
+ Etape 3 - Si besoin
+
+ - Espace client
 
  ---
  Fichiers a Creer

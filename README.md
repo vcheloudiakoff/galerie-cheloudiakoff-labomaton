@@ -221,15 +221,18 @@ docker compose exec db psql -U galerie -d galerie
 
 Ou utilisez la migration automatique (le fichier 002 sera execute au demarrage).
 
-## Phase 2 - Labomaton (a venir)
+## Labomaton
 
-Fonctionnalites prevues :
-- Upload photo client
-- Configurateur cadre/impression
-- Preview temps reel
-- Panier et commande
-- Paiement Stripe
-- Suivi commande
+Le client envoie sa photo, choisit format, papier et cadre sur un apercu interactif, remplit un
+panier et envoie sa demande. La galerie la traite dans l'admin (Commandes), sans paiement en ligne.
+
+- **Ouverture** : fermee par defaut. Admin > Labomaton > « Ouvert au public ».
+- **Catalogue** (formats, papiers, cadres, prix) : meme page. Les prix fournis sont des prix de test.
+- **Prix** : calcule dans `backend/src/models/lab.rs` et `frontend/src/lib/lab.ts`, a modifier ensemble.
+- **Photos des clients** : bucket prive `<S3_BUCKET>-prive`, cree au demarrage. Celles qui ne sont
+  jamais commandees sont effacees apres 7 jours.
+
+Reste a faire : paiement Stripe, emails automatiques, limitation des envois par visiteur.
 
 ---
 

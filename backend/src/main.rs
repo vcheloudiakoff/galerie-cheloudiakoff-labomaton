@@ -93,6 +93,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         s3_client,
     };
 
+    handlers::lab::ensure_private_bucket(&state).await;
+    let cleaner = state.clone();
+    tokio::spawn(async move {
+        let mut every_day = tokio::time::interval(std::time::Duration::from_secs(24 * 3600));
+        loop {
+            every_day.tick().await;
+            if let Err(e) = handlers::lab::delete_stale_photos(&cleaner).await {
+                tracing::error!("Photo cleanup failed: {:?}", e);
+            }
+        }
+    });
+
     let app = build_app(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], config.port));

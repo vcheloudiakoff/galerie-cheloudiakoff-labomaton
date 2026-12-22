@@ -10,6 +10,9 @@ use crate::{auth, handlers, AppState};
 /// Taille maximale d'une image envoyee (la limite par defaut d'Axum est de 2 Mo).
 pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 
+/// Taille maximale d'une photo a imprimer.
+pub const MAX_PHOTO_BYTES: usize = 60 * 1024 * 1024;
+
 pub fn api_routes() -> Router<AppState> {
     Router::new()
         .nest("/auth", auth_routes())
@@ -39,6 +42,14 @@ fn public_routes() -> Router<AppState> {
         .route("/pages/:key", get(handlers::public::get_page))
         .route("/contact", post(handlers::public::create_contact))
         .route("/waitlist", post(handlers::public::create_waitlist))
+        // Labomaton
+        .route("/lab/catalog", get(handlers::lab::get_catalog))
+        .route(
+            "/lab/photos",
+            post(handlers::lab::upload_photo).layer(DefaultBodyLimit::max(MAX_PHOTO_BYTES)),
+        )
+        .route("/lab/orders", post(handlers::lab::create_order))
+        .route("/lab/orders/:token", get(handlers::lab::track_order))
 }
 
 fn admin_routes() -> Router<AppState> {
@@ -115,5 +126,13 @@ fn admin_routes() -> Router<AppState> {
         // Waitlist
         .route("/waitlist", get(handlers::admin::list_waitlist))
         .route("/waitlist/export", get(handlers::admin::export_waitlist))
+        // Labomaton
+        .route("/lab/catalog", put(handlers::lab::update_catalog))
+        .route("/lab/orders", get(handlers::lab::list_orders))
+        .route(
+            "/lab/orders/:id/status",
+            put(handlers::lab::update_order_status),
+        )
+        .route("/lab/photos/:id", get(handlers::lab::get_photo))
         .route_layer(middleware::from_fn(auth::require_auth))
 }

@@ -15,6 +15,11 @@ const cards = [
     href: '/admin/messages',
     load: async () => (await adminApi.listMessages()).filter((m) => m.status === 'new'),
   },
+  {
+    title: 'Commandes à confirmer',
+    href: '/admin/commandes',
+    load: async () => (await adminApi.listLabOrders()).filter((o) => o.status === 'new'),
+  },
   { title: "Liste d'attente", href: '/admin/waitlist', load: () => adminApi.listWaitlist() },
 ]
 

@@ -1,11 +1,17 @@
-import { useState } from 'react'
-import { Helmet } from 'react-helmet-async'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { publicApi } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { CartLink } from '@/components/lab/CartLink'
+import { Scene } from '@/components/lab/Scene'
+import { LoadError, Loading, Seo } from '@/components/public/ui'
+import { useLoad } from '@/hooks/useLoad'
+import { centered, cropFor, type LabCatalog } from '@/lib/lab'
+import { walls, type SceneSpec } from '@/lib/labScene'
 
 const waitlistSchema = z.object({
   email: z.string().email('Email invalide'),
@@ -15,24 +21,24 @@ type WaitlistForm = z.infer<typeof waitlistSchema>
 
 const features = [
   {
-    title: 'Impression haute qualité',
-    description: 'Impressions giclées sur papier fine art ou canvas, avec des encres pigmentaires durables.',
+    title: 'Imprimé à la galerie',
+    description: 'Nous imprimons nous-mêmes, à Belfort, sur une imprimante professionnelle.',
   },
   {
-    title: 'Encadrement sur mesure',
-    description: 'Large choix de cadres et de finitions pour sublimer vos tirages.',
+    title: 'Papiers fine art',
+    description: 'Mat, satiné ou brillant : des papiers choisis pour leur rendu et leur tenue dans le temps.',
   },
   {
-    title: 'Calibration couleur',
-    description: 'Profils ICC personnalisés pour une reproduction fidèle de vos images.',
+    title: 'Encadrement',
+    description: 'Des cadres Nielsen en bois ou en aluminium, avec ou sans passe-partout.',
   },
   {
-    title: 'Livraison soignée',
-    description: 'Emballage professionnel et livraison assurée partout en France.',
+    title: 'Retrait ou livraison',
+    description: 'À récupérer à la galerie, ou livré partout en France.',
   },
 ]
 
-export function Labomaton() {
+function Waitlist() {
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -56,30 +62,10 @@ export function Labomaton() {
 
   return (
     <>
-      <Helmet>
-        <title>Labomaton - Galerie Cheloudiakoff</title>
-        <meta name="description" content="Labomaton - Service d'impression photo haut de gamme par la Galerie Cheloudiakoff. Bientôt disponible." />
-      </Helmet>
-
-      {/* Hero */}
-      <section className="py-20 md:py-28 border-b">
-        <div className="container text-center">
-          <span className="block text-sm text-muted-foreground mb-4">
-            Bientôt disponible
-          </span>
-          <h1 className="font-serif text-4xl md:text-5xl lg:text-6xl mb-6">
-            Labomaton
-          </h1>
-          <p className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto mb-8">
-            Le service d'impression photo haut de gamme de la Galerie Cheloudiakoff.
-            Donnez vie à vos images avec une qualité muséale.
-          </p>
-
-          {/* Waitlist Form */}
           {submitted ? (
             <p role="status" className="font-medium">C'est noté, nous vous préviendrons du lancement.</p>
           ) : (
-            <form onSubmit={handleSubmit(onSubmit)} className="max-w-md mx-auto">
+            <form onSubmit={handleSubmit(onSubmit)} className="max-w-md">
               <div className="flex gap-2">
                 <Input
                   type="email"
@@ -102,46 +88,78 @@ export function Labomaton() {
               </p>
             </form>
           )}
-        </div>
-      </section>
-
-      {/* Features */}
-      <section className="py-16">
-        <div className="container">
-          <h2 className="font-serif text-2xl md:text-3xl text-center mb-12">
-            Ce qui vous attend
-          </h2>
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {features.map((feature) => (
-              <div key={feature.title}>
-                  <h3 className="font-medium mb-2">{feature.title}</h3>
-                  <p className="text-sm text-muted-foreground">{feature.description}</p>
-                </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Vision */}
-      <section className="py-16">
-        <div className="container max-w-3xl text-center">
-          <h2 className="font-serif text-2xl md:text-3xl mb-6">
-            Notre vision
-          </h2>
-          <p className="text-muted-foreground mb-6">
-            Labomaton est né de notre volonté de rendre accessible l'impression
-            photo de qualité muséale. En collaboration avec les meilleurs
-            laboratoires, nous proposons un service complet allant de la
-            préparation de vos fichiers jusqu'à l'encadrement et la livraison.
-          </p>
-          <p className="text-muted-foreground">
-            Que vous soyez photographe professionnel, artiste ou amateur éclairé,
-            Labomaton vous accompagne pour donner vie à vos images avec le plus
-            grand soin.
-          </p>
-        </div>
-      </section>
-
     </>
+  )
+}
+
+/** Photo de la galerie, encadrée et accrochée à taille réelle. */
+function Example({ catalog, image }: { catalog: LabCatalog; image?: string }) {
+  const [picture, setPicture] = useState<HTMLImageElement | null>(null)
+
+  useEffect(() => {
+    if (!image) return
+    const img = new Image()
+    img.onload = () => setPicture(img)
+    img.src = image
+  }, [image])
+
+  const spec = useMemo<SceneSpec>(() => {
+    const print = { width: 700, height: 1000 }
+    return {
+      picture, print, view: 'room', wall: walls[0].color, finish: 'mat', mat: 50,
+      frame: catalog.frames.find((f) => f.material === 'wood') ?? catalog.frames[0] ?? null,
+      crop: picture ? cropFor(picture, print, centered) : { x: 0, y: 0, w: 1, h: 1 },
+    }
+  }, [picture, catalog])
+
+  return <Scene spec={spec} label="Exemple de tirage encadré, accroché au mur" className="h-[60vh] min-h-[360px] lg:h-[calc(100vh-4rem)] lg:max-h-[820px]" />
+}
+
+export function Labomaton() {
+  const { data, loading, retry } = useLoad(async () => {
+    const [catalog, page] = await Promise.all([
+      publicApi.getLabCatalog(),
+      publicApi.getPage('accueil').catch(() => null),
+    ])
+    return { catalog, image: page?.hero?.url }
+  })
+  if (loading) return <Loading />
+  if (!data) return <LoadError onRetry={retry} />
+  const { open } = data.catalog
+
+  return (
+    <div className="-mb-12">
+      <Seo title="Labomaton" description="Imprimez et encadrez vos photos à la Galerie Cheloudiakoff, à Belfort." />
+
+      <section className="grid lg:grid-cols-2 border-b">
+        <div className="flex flex-col justify-center px-6 py-14 md:px-16 lg:py-20">
+          <div className="flex items-center justify-between gap-4 mb-4 text-sm text-muted-foreground">
+            {open ? "L'atelier d'impression de la galerie" : 'Bientôt disponible'}
+            {open && <CartLink />}
+          </div>
+          <h1 className="font-serif text-5xl md:text-6xl mb-6">Labomaton</h1>
+          <p className="text-lg text-muted-foreground max-w-md mb-10">
+            Votre photo, imprimée sur un beau papier et encadrée comme une œuvre.
+          </p>
+          {open ? (
+            <div>
+              <Button size="lg" asChild><Link to="/labomaton/creer">Créer mon tirage</Link></Button>
+            </div>
+          ) : (
+            <Waitlist />
+          )}
+        </div>
+        <Example catalog={data.catalog} image={data.image} />
+      </section>
+
+      <section className="container py-16 md:py-20 grid sm:grid-cols-2 lg:grid-cols-4 gap-10">
+        {features.map((feature) => (
+          <div key={feature.title}>
+            <h2 className="font-medium mb-2">{feature.title}</h2>
+            <p className="text-sm text-muted-foreground">{feature.description}</p>
+          </div>
+        ))}
+      </section>
+    </div>
   )
 }

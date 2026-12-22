@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::{auth, build_app, config::Config, db, routes::MAX_UPLOAD_BYTES, s3_client, AppState};
+use crate::{auth, build_app, config::Config, db, handlers, routes::MAX_UPLOAD_BYTES, s3_client, AppState};
 
 const SECRET: &str = "secret-de-test";
 const EMAIL: &str = "admin@example.com";
@@ -38,6 +38,10 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/public/pages/:key"),
     ("POST", "/api/public/contact"),
     ("POST", "/api/public/waitlist"),
+    ("GET", "/api/public/lab/catalog"),
+    ("POST", "/api/public/lab/photos"),
+    ("POST", "/api/public/lab/orders"),
+    ("GET", "/api/public/lab/orders/:token"),
     ("POST", "/api/auth/login"),
 ];
 
@@ -83,6 +87,10 @@ const PROTECTED_ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/admin/pages/:key"),
     ("GET", "/api/admin/messages"),
     ("PUT", "/api/admin/messages/:id/status"),
+    ("PUT", "/api/admin/lab/catalog"),
+    ("GET", "/api/admin/lab/orders"),
+    ("PUT", "/api/admin/lab/orders/:id/status"),
+    ("GET", "/api/admin/lab/photos/:id"),
     ("GET", "/api/admin/waitlist"),
     ("GET", "/api/admin/waitlist/export"),
 ];
@@ -195,6 +203,10 @@ impl Api {
     }
 
     async fn upload(&self, filename: Option<&str>, data: &[u8], fields: &[(&str, &str)]) -> Reply {
+        self.upload_to("/api/admin/media", filename, data, fields).await
+    }
+
+    async fn upload_to(&self, uri: &str, filename: Option<&str>, data: &[u8], fields: &[(&str, &str)]) -> Reply {
         let mut body = Vec::new();
         for (name, value) in fields {
             body.extend(
@@ -215,7 +227,7 @@ impl Api {
         self.send(
             Request::builder()
                 .method(Method::POST)
-                .uri("/api/admin/media")
+                .uri(uri)
                 .header(header::AUTHORIZATION, format!("Bearer {}", self.token))
                 .header(header::CONTENT_TYPE, "multipart/form-data; boundary=XX")
                 .body(Body::from(body))
@@ -272,6 +284,7 @@ fn contains(list: &Value, value: &Value) -> bool {
 
 fn fill(path: &str) -> String {
     path.replace(":id", NO_ID)
+        .replace(":token", NO_ID)
         .replace(":slug", "inconnu")
         .replace(":key", "inconnu")
 }
@@ -891,4 +904,164 @@ async fn waitlist_signup_and_export(pool: PgPool) {
     assert_eq!(export.headers[header::CONTENT_TYPE], "text/csv");
     let csv = String::from_utf8(export.bytes).unwrap();
     assert!(csv.starts_with("email,source,created_at\nana@example.com,site,"), "{csv}");
+}
+
+// ============ LABOMATON ============
+
+/// En-tete PNG : suffit pour lire les dimensions.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    data.extend(width.to_be_bytes());
+    data.extend(height.to_be_bytes());
+    data.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    data
+}
+
+async fn open_lab(api: &Api) -> Value {
+    handlers::lab::ensure_private_bucket(&api.state).await;
+    let mut catalog = api.public("GET", "/public/lab/catalog", None).await.ok();
+    assert_eq!(catalog["open"], false, "ferme par defaut");
+    catalog["open"] = json!(true);
+    api.admin("PUT", "/lab/catalog", Some(catalog)).await.ok()
+}
+
+async fn photo(api: &Api, width: u32, height: u32) -> Value {
+    api.upload_to("/api/public/lab/photos", Some("vacances.png"), &png(width, height), &[])
+        .await
+        .ok()
+}
+
+fn order(photo: &Value) -> Value {
+    json!({
+        "name": "Zoé", "email": "zoe@example.com", "delivery": "pickup",
+        "items": [
+            { "photo_id": photo["id"], "format_id": "30x40", "landscape": true, "paper_id": "satin",
+              "frame_id": null, "mat": false, "crop": { "x": 0, "y": 0, "w": 1, "h": 1 }, "quantity": 2 },
+            { "photo_id": photo["id"], "format_id": "50x70", "landscape": false, "paper_id": "photo-rag",
+              "frame_id": "accent-noir", "mat": true, "rotation": 90, "crop": { "x": 0.1, "y": 0, "w": 0.5, "h": 1 }, "quantity": 1 }
+        ],
+        // 2 x 15 + (8 + 42 + 40 x 0,48 + 15 + 18 x 2,8 = 134,6 -> 135)
+        "total_cents": 16500
+    })
+}
+
+#[sqlx::test]
+async fn lab_order_from_photo_to_admin(pool: PgPool) {
+    let api = Api::new(pool).await;
+    open_lab(&api).await;
+    let photo = photo(&api, 4000, 3000).await;
+    assert_eq!((&photo["width"], &photo["height"]), (&json!(4000), &json!(3000)));
+
+    let created = api.public("POST", "/public/lab/orders", Some(order(&photo))).await.ok();
+    assert_eq!(created["total_cents"], 16500);
+    assert_eq!(created["items"][0]["width_mm"], 400);
+    assert_eq!(created["items"][1]["mat_mm"], 50);
+    assert_eq!(created["items"][0]["rotation"], 0);
+    assert_eq!(created["items"][1]["rotation"], 90);
+
+    let tracking = format!("/public/lab/orders/{}", created["token"].as_str().unwrap());
+    let tracked = api.public("GET", &tracking, None).await.ok();
+    assert_eq!(tracked, created);
+    for private in ["name", "email", "address", "phone", "id"] {
+        assert!(tracked.get(private).is_none(), "{private} visible dans le suivi");
+    }
+
+    let listed = &api.admin("GET", "/lab/orders", None).await.ok()[0];
+    assert_eq!(listed["email"], "zoe@example.com");
+    let status = format!("/lab/orders/{}/status", id(listed));
+    api.admin("PUT", &status, Some(json!({ "status": "inconnu" })))
+        .await
+        .expect(StatusCode::UNPROCESSABLE_ENTITY);
+    api.admin("PUT", &status, Some(json!({ "status": "production" }))).await.ok();
+    assert_eq!(api.public("GET", &tracking, None).await.ok()["status"], "production");
+
+    let file = api.admin("GET", &format!("/lab/photos/{}", id(&photo)), None).await;
+    assert_eq!(file.bytes, png(4000, 3000));
+    assert_eq!(file.headers[header::CONTENT_TYPE], "image/png");
+}
+
+#[sqlx::test]
+async fn lab_refuses_invalid_orders(pool: PgPool) {
+    let api = Api::new(pool).await;
+    open_lab(&api).await;
+    let valid = order(&photo(&api, 4000, 3000).await);
+    let small = photo(&api, 600, 400).await;
+    let cases = [
+        ("/total_cents", json!(1), StatusCode::CONFLICT),
+        ("/items/0/format_id", json!("inconnu"), StatusCode::CONFLICT),
+        ("/items/1/frame_id", json!("inconnu"), StatusCode::CONFLICT),
+        ("/items/0/photo_id", json!(NO_ID), StatusCode::NOT_FOUND),
+        ("/items/0/photo_id", small["id"].clone(), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/items/0/quantity", json!(0), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/items/0/quantity", json!(-3), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/items/1/rotation", json!(45), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/items/0/crop/w", json!(3), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/items", json!([]), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/email", json!("non"), StatusCode::UNPROCESSABLE_ENTITY),
+        // Livraison sans adresse.
+        ("/delivery", json!("shipping"), StatusCode::UNPROCESSABLE_ENTITY),
+        ("/delivery", json!("drone"), StatusCode::UNPROCESSABLE_ENTITY),
+    ];
+    for (path, value, status) in cases {
+        let mut body = valid.clone();
+        *body.pointer_mut(path).unwrap() = value;
+        let reply = api.public("POST", "/public/lab/orders", Some(body)).await;
+        assert_eq!(reply.status, status, "{path}");
+    }
+    assert_eq!(api.admin("GET", "/lab/orders", None).await.ok(), json!([]));
+
+    let mut shipped = valid;
+    shipped["delivery"] = json!("shipping");
+    shipped["address"] = json!("1 rue du Test");
+    shipped["postal_code"] = json!("90000");
+    shipped["city"] = json!("Belfort");
+    shipped["total_cents"] = json!(16500 + 3900);
+    api.public("POST", "/public/lab/orders", Some(shipped)).await.ok();
+}
+
+#[sqlx::test]
+async fn lab_closed_or_bad_files_are_refused(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let upload = |data: Vec<u8>| {
+        let api = &api;
+        async move { api.upload_to("/api/public/lab/photos", Some("a.png"), &data, &[]).await.status }
+    };
+    assert_eq!(upload(png(100, 100)).await, StatusCode::FORBIDDEN);
+    let photo = json!({ "id": NO_ID });
+    api.public("POST", "/public/lab/orders", Some(order(&photo)))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+
+    let mut catalog = open_lab(&api).await;
+    assert_eq!(upload(b"<script>pas une image</script>".to_vec()).await, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let twin = catalog["papers"][0].clone();
+    catalog["papers"].as_array_mut().unwrap().push(twin);
+    api.admin("PUT", "/lab/catalog", Some(catalog))
+        .await
+        .expect(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test]
+async fn lab_photos_are_private_and_cleaned_up(pool: PgPool) {
+    let api = Api::new(pool).await;
+    open_lab(&api).await;
+    let ordered = photo(&api, 4000, 3000).await;
+    let forgotten = photo(&api, 4000, 3000).await;
+    api.public("POST", "/public/lab/orders", Some(order(&ordered))).await.ok();
+    sqlx::query("UPDATE lab_photos SET created_at = NOW() - INTERVAL '8 days'")
+        .execute(&api.state.db)
+        .await
+        .unwrap();
+    let recent = photo(&api, 4000, 3000).await;
+
+    assert_eq!(handlers::lab::delete_stale_photos(&api.state).await.unwrap(), 1);
+    for (photo, status) in [
+        (&ordered, StatusCode::OK),
+        (&recent, StatusCode::OK),
+        (&forgotten, StatusCode::NOT_FOUND),
+    ] {
+        let reply = api.admin("GET", &format!("/lab/photos/{}", id(photo)), None).await;
+        assert_eq!(reply.status, status);
+    }
 }

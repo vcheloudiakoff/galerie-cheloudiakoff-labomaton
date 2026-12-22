@@ -3,6 +3,7 @@ import { HelmetProvider } from 'react-helmet-async'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
+import { catalog } from './labCatalog'
 
 const common = { published: true, published_at: '2026-01-01T10:00:00Z', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' }
 const media = { id: 'm1', filename: 'a.jpg', url: 'http://img/a.jpg', alt: 'Image test', artist_id: 'a1', artist_name: 'Alice', created_at: common.created_at }
@@ -14,6 +15,16 @@ const event = { ...common, id: 'v1', title: 'Expo test', slug: 'expo', start_at:
 const post = { ...common, id: 'p1', title: 'Article test', slug: 'article', body_md: 'Corps article', hero: null }
 const page = { key: 'galerie', title: 'La Galerie', body_md: 'Depuis 1989', hero: null, updated_at: common.created_at }
 const message = { id: 'c1', name: 'Zoé', email: 'zoe@example.com', message: 'Bonjour', status: 'new', created_at: common.created_at }
+
+const labOrder = {
+  id: 'o1', number: 7, token: 'jeton-suivi', name: 'Zoé', email: 'zoe@example.com', phone: null, delivery: 'pickup',
+  address: null, postal_code: null, city: null, note: null, status: 'new', items: [], items_cents: 3000,
+  shipping_cents: 0, total_cents: 3000, created_at: common.created_at,
+}
+const cartItem = {
+  id: 'i1', photoId: 'ph1', filename: 'plage.jpg', thumb: '', formatId: '30x40', landscape: true, paperId: 'satin',
+  frameId: null, mat: false, rotation: 90, crop: { x: 0, y: 0, w: 1, h: 1 }, quantity: 2,
+}
 
 const responses: Record<string, unknown> = {
   '/api/auth/me': { id: 'u1', email: 'admin@example.com', role: 'admin' },
@@ -29,6 +40,11 @@ const responses: Record<string, unknown> = {
   '/api/public/pages/accueil': { ...page, key: 'accueil', body_md: 'Phrase accueil', hero: media },
   '/api/public/contact': message,
   '/api/public/waitlist': { success: true, message: 'ok' },
+  '/api/public/lab/catalog': catalog,
+  '/api/public/lab/orders': labOrder,
+  '/api/public/lab/orders/jeton-suivi': labOrder,
+  '/api/admin/lab/catalog': catalog,
+  '/api/admin/lab/orders': [labOrder],
   '/api/admin/artists': [alice, bruno],
   '/api/admin/artworks': [artwork],
   '/api/admin/editions': [edition],
@@ -46,6 +62,7 @@ let failing: Record<string, number>
 beforeEach(() => {
   calls = []
   failing = {}
+  responses['/api/public/lab/catalog'] = catalog
   localStorage.clear()
   window.scrollTo = vi.fn() as never
   // Absent de jsdom, requis par les interrupteurs Radix.
@@ -96,7 +113,11 @@ describe('pages publiques', () => {
     ['/actualites', 'Article test'],
     ['/actualites/article', 'Corps article'],
     ['/contact', 'Jeudi, vendredi, samedi'],
-    ['/labomaton', "S'inscrire"],
+    ['/labomaton', 'Créer mon tirage'],
+    ['/labomaton/creer', 'Choisir une photo'],
+    ['/labomaton/panier', 'Votre panier est vide'],
+    ['/labomaton/commande/jeton-suivi', 'LAB-0007'],
+    ['/labomaton/commande/inconnu', 'Commande introuvable'],
     ['/artistes/inconnu', 'Artiste introuvable'],
     ['/artistes/alice/oeuvres/inconnue', 'Œuvre introuvable'],
     ['/evenements/inconnu', 'Événement introuvable'],
@@ -132,10 +153,54 @@ describe('pages publiques', () => {
   })
 
   it("inscrit à la liste d'attente", async () => {
+    responses['/api/public/lab/catalog'] = { ...catalog, open: false }
     open('/labomaton')
-    fireEvent.change(screen.getByLabelText('Votre email'), { target: { value: 'zoe@example.com' } })
+    fireEvent.change(await screen.findByLabelText('Votre email'), { target: { value: 'zoe@example.com' } })
     fireEvent.click(screen.getByText("S'inscrire"))
     await screen.findByText(/nous vous préviendrons/)
+  })
+
+  it('le studio renvoie à la présentation tant que Labomaton est fermé', async () => {
+    responses['/api/public/lab/catalog'] = { ...catalog, open: false }
+    open('/labomaton/creer')
+    await screen.findByText('Bientôt disponible')
+  })
+
+  it('envoie une commande avec livraison, puis vide le panier', async () => {
+    localStorage.setItem('labomaton-panier', JSON.stringify([cartItem]))
+    open('/labomaton/panier')
+    fireEvent.click(await screen.findByLabelText(/Livraison en France/))
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Zoé' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'zoe@example.com' } })
+    fireEvent.click(screen.getByText('Envoyer ma demande'))
+    await screen.findByText('Indiquez votre adresse')
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+
+    fireEvent.change(screen.getByLabelText('Adresse'), { target: { value: '1 rue du Test' } })
+    fireEvent.change(screen.getByLabelText('Code postal'), { target: { value: '90000' } })
+    fireEvent.change(screen.getByLabelText('Ville'), { target: { value: 'Belfort' } })
+    fireEvent.click(screen.getByText('Envoyer ma demande'))
+    await screen.findByText(/votre demande est envoyée/)
+    // 2 tirages à 15 € et 12 € de livraison.
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ total_cents: 4200, city: 'Belfort', items: [{ rotation: 90 }] })
+    expect(JSON.parse(localStorage.getItem('labomaton-panier')!)).toEqual([])
+  })
+
+  it('garde le panier quand un produit a disparu ou que les prix ont changé', async () => {
+    localStorage.setItem('labomaton-panier', JSON.stringify([cartItem]))
+    failing['POST /api/public/lab/orders'] = 409
+    open('/labomaton/panier')
+    fireEvent.change(await screen.findByLabelText('Nom'), { target: { value: 'Zoé' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'zoe@example.com' } })
+    fireEvent.click(screen.getByText('Envoyer ma demande'))
+    await screen.findByText(/viennent de changer/)
+    expect(JSON.parse(localStorage.getItem('labomaton-panier')!)).toHaveLength(1)
+    cleanup()
+
+    localStorage.setItem('labomaton-panier', JSON.stringify([{ ...cartItem, paperId: 'disparu' }]))
+    open('/labomaton/panier')
+    await screen.findByText(/n'est plus proposé/)
+    expect((screen.getByText('Envoyer ma demande') as HTMLButtonElement).disabled).toBe(true)
   })
 })
 
@@ -164,10 +229,23 @@ describe('admin', () => {
     ['/admin/medias', 'Tous les artistes (1)'],
     ['/admin/pages', 'La Galerie'],
     ['/admin/messages', 'Zoé'],
+    ['/admin/commandes', 'À confirmer'],
+    ['/admin/labomaton', 'Ouvert au public'],
     ['/admin/waitlist', 'liste@example.com'],
   ])('%s affiche « %s »', async (path, text) => {
     open(path, true)
     await screen.findByText(text)
+  })
+
+  it('modifie le catalogue Labomaton', async () => {
+    open('/admin/labomaton', true)
+    fireEvent.change((await screen.findAllByLabelText('Nom du papier'))[0], { target: { value: 'Mon papier' } })
+    fireEvent.change(screen.getAllByLabelText(/Fixe par tirage/)[0], { target: { value: '9.5' } })
+    fireEvent.click(screen.getByText('Enregistrer'))
+    await screen.findByText('Enregistré')
+    const body = calls.find((c) => c.method === 'PUT')?.body as unknown as typeof catalog
+    expect(body.papers[0].name).toBe('Mon papier')
+    expect(body.settings.print_fee_cents).toBe(950)
   })
 
   it('le tableau de bord compte tous les éléments', async () => {
