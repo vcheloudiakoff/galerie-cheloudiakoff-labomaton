@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestFit, centered, cropFor, dpiFor, fitFormats, pixelsPerMm, printSize, shippingFor, unitPrice } from '@/lib/lab'
+import { bestFit, centered, cropFor, dpiFor, fitFormats, printSize, shippingFor, unitPrice } from '@/lib/lab'
 import { catalog } from './labCatalog'
 
 const { settings, formats, papers, frames } = catalog
@@ -35,15 +35,6 @@ describe('labomaton', () => {
     expect(bestFit(fits)?.format.id).toBe('40x60')
     expect(fits.find((f) => f.format.id === '100x150')?.available).toBe(false)
     expect(bestFit(fitFormats(catalog, { width: 500, height: 300 }, true))).toBeUndefined()
-  })
-
-  it("déduit l'échelle d'un mur de deux repères", () => {
-    const wall = { width: 2000, height: 1000 }
-    // 600 px de large et 800 px de haut : 1000 px pour 2 m.
-    expect(pixelsPerMm([{ x: 0.1, y: 0.1 }, { x: 0.4, y: 0.9 }], wall, 2000)).toBeCloseTo(0.5)
-    expect(pixelsPerMm([{ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }], wall, 297)).toBeNull()
-    expect(pixelsPerMm([{ x: 0, y: 0 }, { x: 1, y: 1 }], wall, NaN)).toBeNull()
-    expect(pixelsPerMm([{ x: 0, y: 0 }, { x: 1, y: 1 }], wall, 0)).toBeNull()
   })
 
   it('calcule la livraison', () => {

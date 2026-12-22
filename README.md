@@ -229,6 +229,9 @@ panier et envoie sa demande. La galerie la traite dans l'admin (Commandes), sans
 - **Ouverture** : fermee par defaut. Admin > Labomaton > « Ouvert au public ».
 - **Catalogue** (formats, papiers, cadres, prix) : meme page. Les prix fournis sont des prix de test.
 - **Prix** : calcule dans `backend/src/models/lab.rs` et `frontend/src/lib/lab.ts`, a modifier ensemble.
+- **« Mon mur »** : `frontend/src/lib/wallPlane.ts` trouve l'angle du mur d'apres les lignes droites
+  de la photo ; `labScene.ts` y pose le tirage en perspective. Tout se passe dans le navigateur, la
+  photo du mur n'est jamais envoyee.
 - **Photos des clients** : bucket prive `<S3_BUCKET>-prive`, cree au demarrage. Celles qui ne sont
   jamais commandees sont effacees apres 7 jours.
 

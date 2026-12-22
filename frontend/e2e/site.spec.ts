@@ -196,6 +196,9 @@ test('labomaton : mon mur, à la bonne échelle, sans envoi de la photo du mur',
   await page.getByRole('button', { name: 'Sans cadre' }).click()
   await page.getByLabel('Photo de votre mur').setInputFiles(await plain('mur.png', '#d0d0d0', 1000, 1000))
 
+  await expect(page.getByText(/pas trouvé l'angle/)).toBeVisible()
+  await page.getByRole('button', { name: 'Oui, continuer' }).click()
+
   // Les repères sont d'office à 30 % de la hauteur : on déclare 150 cm, le mur fait donc 5 m.
   await page.getByLabel('Objet de référence').selectOption({ label: 'Autre objet mesuré' })
   await expect(page.getByRole('button', { name: 'Voir sur mon mur' })).toBeDisabled()
@@ -221,9 +224,33 @@ test('labomaton : mon mur, à la bonne échelle, sans envoi de la photo du mur',
   const before = await red()
   expect(before.size).toBeLessThan(0.13)
 
+  // Un coin déplacé incline le mur : le bord gauche du tirage devient plus haut que le droit.
+  const sides = () =>
+    scene.evaluate((canvas: HTMLCanvasElement) => {
+      const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+      const heights = new Map<number, number>()
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 150 && data[i + 1] < 90) heights.set((i / 4) % width, (heights.get((i / 4) % width) ?? 0) + 1)
+      }
+      const columns = [...heights.keys()].sort((a, b) => a - b)
+      return heights.get(columns[4])! / heights.get(columns[columns.length - 5])!
+    })
+  expect(await sides()).toBeCloseTo(1, 1)
+  await page.getByRole('button', { name: 'Régler le mur' }).click()
+  for (const [corner, key] of [['Coin 2', 'ArrowDown'], ['Coin 3', 'ArrowUp']]) {
+    await page.getByLabel(corner).focus()
+    for (let i = 0; i < 16; i++) await page.keyboard.press(key)
+  }
+  await page.getByRole('button', { name: 'Oui, continuer' }).click()
+  await page.getByLabel('Objet de référence').selectOption({ label: 'Autre objet mesuré' })
+  await page.getByLabel("Taille de l'objet en cm").fill('60')
+  await page.getByRole('button', { name: 'Voir sur mon mur' }).click()
+  await expect.poll(sides).toBeGreaterThan(1.08)
+
+  const start = (await red()).left
   await scene.focus()
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
-  await expect.poll(async () => (await red()).left).toBeGreaterThan(before.left)
+  await expect.poll(async () => (await red()).left).toBeGreaterThan(start)
   expect(uploads).toEqual(['rouge.png'])
 })
 

@@ -137,12 +137,6 @@ export function cropFor(photo: Size, print: Size, { cx, cy, zoom }: Framing): Cr
 export const dpiFor = (photo: Size, print: Size, crop: Crop) =>
   (crop.w * photo.width) / (print.width / 25.4)
 
-/** Échelle d'une photo de mur, d'après deux repères (0 à 1) distants de `mm`. `null` si inutilisable. */
-export function pixelsPerMm([a, b]: [Point, Point], photo: Size, mm: number): number | null {
-  const pixels = Math.hypot((a.x - b.x) * photo.width, (a.y - b.y) * photo.height)
-  return pixels >= 10 && mm > 0 && Number.isFinite(mm) ? pixels / mm : null
-}
-
 export function quality(dpi: number): { label: string; level: 3 | 2 | 1 } {
   if (dpi >= 200) return { label: 'Netteté excellente', level: 3 }
   if (dpi >= 140) return { label: 'Très bonne netteté', level: 2 }

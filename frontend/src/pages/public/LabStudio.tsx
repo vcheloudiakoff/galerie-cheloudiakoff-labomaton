@@ -5,7 +5,7 @@ import { publicApi } from '@/api/client'
 import { CartLink } from '@/components/lab/CartLink'
 import { Quantity } from '@/components/lab/Quantity'
 import { Scene } from '@/components/lab/Scene'
-import { WallScale } from '@/components/lab/WallScale'
+import { WallSetup } from '@/components/lab/WallSetup'
 import { LoadError, Loading, Seo } from '@/components/public/ui'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -15,8 +15,9 @@ import {
   type FormatFit, type Framing, type LabCatalog, type LabPhoto, type Size,
 } from '@/lib/lab'
 import { cart } from '@/lib/labCart'
-import { cutPicture, openPicture, roomDim, sceneThumbnail, walls, whole, type OwnWall, type Picture, type SceneSpec } from '@/lib/labScene'
+import { cutPicture, openPicture, roomLight, sceneThumbnail, walls, whole, type OwnWall, type Picture, type SceneSpec } from '@/lib/labScene'
 import { cn } from '@/lib/utils'
+import { detectPlanes, facing, focalFromExif, focalPixels, unproject, type Plane } from '@/lib/wallPlane'
 
 type Loaded = { picture: Picture; size: Size; rotation: number; name: string; upload: Promise<LabPhoto> }
 
@@ -102,7 +103,7 @@ function Studio({ catalog }: { catalog: LabCatalog }) {
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState(false)
   const [own, setOwn] = useState<OwnWall | null>(lastWall)
-  const [measuring, setMeasuring] = useState<HTMLCanvasElement | null>(null)
+  const [measuring, setMeasuring] = useState<{ picture: HTMLCanvasElement; planes: Plane[]; found: boolean } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const wallInput = useRef<HTMLInputElement>(null)
 
@@ -177,7 +178,10 @@ function Studio({ catalog }: { catalog: LabCatalog }) {
     if (!file) return
     setError(null)
     try {
-      setMeasuring((await openPicture(file)).picture)
+      const [{ picture }, mm35] = await Promise.all([openPicture(file), focalFromExif(file)])
+      const focal = focalPixels(picture, mm35)
+      const planes = detectPlanes(picture, focal)
+      setMeasuring({ picture, planes: planes.length ? planes : [facing(focal)], found: planes.length > 0 })
     } catch {
       setError("Cette photo de mur n'a pas pu être ouverte. Utilisez une image JPEG, PNG ou WebP.")
     } finally {
@@ -186,9 +190,14 @@ function Studio({ catalog }: { catalog: LabCatalog }) {
   }
 
   const moveOnWall = (dx: number, dy: number) =>
-    setOwn((w) => w && {
-      ...w,
-      position: { x: Math.min(1, Math.max(0, w.position.x + dx)), y: Math.min(1, Math.max(0, w.position.y + dy)) },
+    setOwn((w) => {
+      if (!w) return w
+      const x = Math.min(1, Math.max(0, w.position.x + dx))
+      const y = Math.min(1, Math.max(0, w.position.y + dy))
+      // Un mur vu très en biais s'arrête avant le bord de la photo.
+      return unproject(w.plane, w.picture, { x: x * w.picture.width, y: y * w.picture.height })
+        ? { ...w, position: { x, y } }
+        : w
     })
 
   const rotate = () => {
@@ -261,12 +270,13 @@ function Studio({ catalog }: { catalog: LabCatalog }) {
       <div className="grid lg:grid-cols-[minmax(0,1fr)_24rem] gap-8 lg:gap-12 items-start">
         <div className="lg:sticky lg:top-20">
           {measuring ? (
-            <WallScale
-              picture={measuring}
+            <WallSetup
+              {...measuring}
               onCancel={() => setMeasuring(null)}
-              onDone={(scale) => {
-                const position = own?.picture === measuring ? own.position : { x: 0.5, y: 0.4 }
-                setOwn({ picture: measuring, scale, position, dim: roomDim(measuring) })
+              onDone={(plane, scale) => {
+                const { picture } = measuring
+                const position = own?.picture === picture ? own.position : { x: 0.5, y: 0.4 }
+                setOwn({ picture, plane, scale, position, light: roomLight(picture) })
                 setView('own')
                 setMeasuring(null)
               }}
@@ -318,7 +328,7 @@ function Studio({ catalog }: { catalog: LabCatalog }) {
             </div>
             {view === 'own' && own ? (
               <>
-                {[['Régler la taille', () => setMeasuring(own.picture)], ['Changer de mur', () => wallInput.current?.click()]].map(([label, action]) => (
+                {[['Régler le mur', () => setMeasuring({ picture: own.picture, planes: [own.plane], found: true })], ['Changer de mur', () => wallInput.current?.click()]].map(([label, action]) => (
                   <button key={String(label)} type="button" onClick={action as () => void} className="text-sm underline underline-offset-4 hover:no-underline">
                     {String(label)}
                   </button>
