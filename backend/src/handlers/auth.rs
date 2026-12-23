@@ -1,10 +1,10 @@
-use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use axum::{extract::State, Extension, Json};
 
 use crate::{
-    auth::{create_token, AuthUser},
+    auth::{create_token, hash_password, password_matches, AuthUser},
     error::{AppError, AppResult},
-    models::{LoginRequest, LoginResponse, User, UserResponse},
+    extract::ValidatedJson,
+    models::{ChangePasswordRequest, LoginRequest, LoginResponse, User, UserResponse},
     AppState,
 };
 
@@ -18,12 +18,9 @@ pub async fn login(
         .await?
         .ok_or_else(|| AppError::Unauthorized("Invalid credentials".to_string()))?;
 
-    let parsed_hash = PasswordHash::new(&user.password_hash)
-        .map_err(|_| AppError::Internal("Invalid password hash".to_string()))?;
-
-    Argon2::default()
-        .verify_password(payload.password.as_bytes(), &parsed_hash)
-        .map_err(|_| AppError::Unauthorized("Invalid credentials".to_string()))?;
+    if !password_matches(&payload.password, &user.password_hash)? {
+        return Err(AppError::Unauthorized("Invalid credentials".to_string()));
+    }
 
     let token = create_token(user.id, &user.email, &user.role, &state.config.jwt_secret)?;
 
@@ -39,4 +36,28 @@ pub async fn me(Extension(user): Extension<AuthUser>) -> AppResult<Json<UserResp
         email: user.email,
         role: user.role,
     }))
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    ValidatedJson(payload): ValidatedJson<ChangePasswordRequest>,
+) -> AppResult<Json<serde_json::Value>> {
+    let hash = sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+
+    if !password_matches(&payload.current, &hash)? {
+        return Err(AppError::Forbidden("Wrong password".to_string()));
+    }
+
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(user.id)
+        .bind(hash_password(&payload.new)?)
+        .execute(&state.db)
+        .await?;
+
+    Ok(Json(serde_json::json!({ "success": true })))
 }

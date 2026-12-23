@@ -38,6 +38,7 @@ import { AdminPages } from '@/pages/admin/Pages'
 import { AdminMessages } from '@/pages/admin/Messages'
 import { AdminLabOrders } from '@/pages/admin/LabOrders'
 import { AdminLabCatalog } from '@/pages/admin/LabCatalog'
+import { AdminSettings } from '@/pages/admin/Settings'
 import { AdminWaitlist } from '@/pages/admin/Waitlist'
 
 function App() {
@@ -80,6 +81,7 @@ function App() {
         <Route path="messages/:id?" element={<AdminMessages />} />
         <Route path="commandes/:id?" element={<AdminLabOrders />} />
         <Route path="labomaton" element={<AdminLabCatalog />} />
+        <Route path="reglages" element={<AdminSettings />} />
         <Route path="waitlist" element={<AdminWaitlist />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>

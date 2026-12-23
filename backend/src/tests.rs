@@ -36,6 +36,7 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/public/posts"),
     ("GET", "/api/public/posts/:slug"),
     ("GET", "/api/public/pages/:key"),
+    ("GET", "/api/public/gallery"),
     ("POST", "/api/public/contact"),
     ("POST", "/api/public/waitlist"),
     ("GET", "/api/public/lab/catalog"),
@@ -47,6 +48,7 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
 
 const PROTECTED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/auth/me"),
+    ("PUT", "/api/auth/password"),
     ("GET", "/api/admin/media"),
     ("GET", "/api/admin/media/folders"),
     ("POST", "/api/admin/media"),
@@ -85,6 +87,7 @@ const PROTECTED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/admin/pages"),
     ("GET", "/api/admin/pages/:key"),
     ("PUT", "/api/admin/pages/:key"),
+    ("PUT", "/api/admin/gallery"),
     ("GET", "/api/admin/messages"),
     ("PUT", "/api/admin/messages/:id/status"),
     ("PUT", "/api/admin/lab/catalog"),
@@ -398,6 +401,50 @@ async fn login_then_me(pool: PgPool) {
         .await
         .ok();
     assert_eq!(me, login["user"]);
+}
+
+#[sqlx::test]
+async fn change_then_reset_password(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let login = |password: &'static str| api.public("POST", "/auth/login", Some(json!({ "email": EMAIL, "password": password })));
+    let token = login(PASSWORD).await.ok()["token"].as_str().unwrap().to_string();
+    let change = |current: &'static str, new: &'static str| {
+        api.call("PUT", "/api/auth/password", Some(&token), Some(json!({ "current": current, "new": new })))
+    };
+
+    assert_eq!(change("mauvais", "nouveau-secret").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(change(PASSWORD, "court").await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    login(PASSWORD).await.ok();
+
+    change(PASSWORD, "nouveau-secret").await.ok();
+    assert_eq!(login(PASSWORD).await.status, StatusCode::UNAUTHORIZED);
+    login("nouveau-secret").await.ok();
+
+    // Redemarrer le serveur ne touche pas au mot de passe choisi.
+    db::seed_admin(&api.state.db, &api.state.config).await.unwrap();
+    login("nouveau-secret").await.ok();
+
+    db::reset_admin_password(&api.state.db, &api.state.config).await.unwrap();
+    login(PASSWORD).await.ok();
+}
+
+#[sqlx::test]
+async fn gallery_settings(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let mut settings = api.public("GET", "/public/gallery", None).await.ok();
+    assert_eq!(settings["city"], "90000 Belfort");
+
+    settings["hours"] = json!("9h – 17h");
+    settings["facebook"] = json!("");
+    api.admin("PUT", "/gallery", Some(settings.clone())).await.ok();
+    assert_eq!(api.public("GET", "/public/gallery", None).await.ok(), settings);
+
+    for (key, value) in [("email", "pas-un-email"), ("street", ""), ("instagram", "javascript:alert(1)")] {
+        let mut bad = settings.clone();
+        bad[key] = json!(value);
+        assert_eq!(api.admin("PUT", "/gallery", Some(bad)).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{key}");
+    }
+    assert_eq!(api.public("GET", "/public/gallery", None).await.ok(), settings);
 }
 
 #[sqlx::test]

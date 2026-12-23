@@ -27,6 +27,10 @@ fn auth_routes() -> Router<AppState> {
             "/me",
             get(handlers::auth::me).route_layer(middleware::from_fn(auth::require_auth)),
         )
+        .route(
+            "/password",
+            put(handlers::auth::change_password).route_layer(middleware::from_fn(auth::require_auth)),
+        )
 }
 
 fn public_routes() -> Router<AppState> {
@@ -40,6 +44,7 @@ fn public_routes() -> Router<AppState> {
         .route("/posts", get(handlers::public::list_posts))
         .route("/posts/:slug", get(handlers::public::get_post))
         .route("/pages/:key", get(handlers::public::get_page))
+        .route("/gallery", get(handlers::gallery::get_settings))
         .route("/contact", post(handlers::public::create_contact))
         .route("/waitlist", post(handlers::public::create_waitlist))
         // Labomaton
@@ -117,6 +122,7 @@ fn admin_routes() -> Router<AppState> {
         .route("/pages", get(handlers::admin::list_pages))
         .route("/pages/:key", get(handlers::admin::get_page))
         .route("/pages/:key", put(handlers::admin::update_page))
+        .route("/gallery", put(handlers::gallery::update_settings))
         // Messages
         .route("/messages", get(handlers::admin::list_messages))
         .route(

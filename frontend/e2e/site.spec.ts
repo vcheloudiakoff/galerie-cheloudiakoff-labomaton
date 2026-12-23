@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 const publicPages = ['/', '/artistes/poes', '/artistes/sven', '/artistes/poes/oeuvres/febrile', '/evenements/nove-memento-mori', '/galerie', '/artistes', '/editions', '/evenements', '/actualites', '/contact', '/labomaton', '/labomaton/comment-ca-marche', '/labomaton/panier']
-const adminPages = ['', '/artistes', '/oeuvres', '/editions', '/evenements', '/actualites', '/medias', '/pages', '/pages/accueil', '/oeuvres/plusieurs', '/artistes/nouveau', '/messages', '/commandes', '/labomaton', '/waitlist']
+const adminPages = ['', '/artistes', '/oeuvres', '/editions', '/evenements', '/actualites', '/medias', '/pages', '/pages/accueil', '/oeuvres/plusieurs', '/artistes/nouveau', '/messages', '/commandes', '/labomaton', '/waitlist', '/reglages']
 
 /** Vérifie : pas d'erreur JS, pas de réponse en échec, pas d'image cassée, pas de débordement. */
 async function check(page: Page, path: string) {

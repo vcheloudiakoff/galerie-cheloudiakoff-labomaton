@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { gallery } from '@/lib/gallery'
+import { useGallery } from '@/lib/gallery'
 
 const links = [
   { to: '/galerie', label: 'La galerie' },
@@ -11,6 +11,7 @@ const links = [
 ]
 
 export function Footer() {
+  const gallery = useGallery()
   return (
     <footer className="border-t mt-12 text-sm text-muted-foreground">
       <div className="container py-12 grid grid-cols-2 md:grid-cols-4 gap-8">
@@ -20,7 +21,7 @@ export function Footer() {
         </address>
         <div>
           <p className="text-foreground mb-2">Ouverture</p>
-          <p>{gallery.days}<br />{gallery.hours}<br />{gallery.appointment}</p>
+          <p>{gallery.opening.map((line) => <span key={line} className="block">{line}</span>)}</p>
         </div>
         <ul className="space-y-1">
           {links.map((link) => (
@@ -28,9 +29,9 @@ export function Footer() {
           ))}
         </ul>
         <ul className="space-y-1">
-          <li><a href={gallery.phoneHref} className="hover:text-foreground">{gallery.phone}</a></li>
-          <li><a href={gallery.instagram} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Instagram</a></li>
-          <li><a href={gallery.facebook} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Facebook</a></li>
+          {gallery.phone && <li><a href={gallery.phoneHref} className="hover:text-foreground">{gallery.phone}</a></li>}
+          {gallery.instagram && <li><a href={gallery.instagram} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Instagram</a></li>}
+          {gallery.facebook && <li><a href={gallery.facebook} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Facebook</a></li>}
           <li><Link to="/labomaton" className="hover:text-foreground">Labomaton</Link></li>
         </ul>
       </div>

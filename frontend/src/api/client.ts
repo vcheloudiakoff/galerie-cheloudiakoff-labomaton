@@ -12,6 +12,7 @@ import type {
   ArtworkWithMedia,
   EditionWithMedia,
 } from '@/types'
+import type { GallerySettings } from '@/lib/gallery'
 import type { Crop, LabCatalog, LabOrder, LabPhoto, LabStatus, PublicLabOrder } from '@/lib/lab'
 
 const API_BASE = '/api'
@@ -25,6 +26,7 @@ export class ApiError extends Error {
 
 function errorMessage(status: number, endpoint: string): string {
   if (endpoint === '/auth/login' && status === 401) return 'Email ou mot de passe incorrect.'
+  if (endpoint === '/auth/password' && status === 403) return 'Le mot de passe actuel est incorrect.'
   switch (status) {
     case 401: return 'Session expirée, reconnectez-vous.'
     case 404: return 'Élément introuvable.'
@@ -118,11 +120,16 @@ export const auth = {
     }),
 
   me: () => request<{ id: string; email: string; role: string }>('/auth/me'),
+
+  changePassword: (current: string, next: string) =>
+    request<{ success: boolean }>('/auth/password', { method: 'PUT', body: JSON.stringify({ current, new: next }) }),
 }
 
 // Public API
 export const publicApi = {
   getHome: () => request<HomeData>('/public/home'),
+
+  getGallery: () => request<GallerySettings>('/public/gallery'),
 
   getArtists: (page = 1, perPage = 500) =>
     request<ArtistWithPortrait[]>(`/public/artists?page=${page}&per_page=${perPage}`),
@@ -361,6 +368,9 @@ export const adminApi = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+
+  updateGallery: (settings: GallerySettings) =>
+    request<GallerySettings>('/admin/gallery', { method: 'PUT', body: JSON.stringify(settings) }),
 
   // Messages
   listMessages: (page = 1, perPage = 500) =>

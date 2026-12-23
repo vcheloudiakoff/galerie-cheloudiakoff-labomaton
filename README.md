@@ -101,6 +101,10 @@ Le frontend demarre sur `http://localhost:5173`
 
 - **Admin** : vcheloudiakoff@gmail.com / changeme123
 
+Mot de passe d'exemple, **a changer avant la mise en ligne** dans Admin > Reglages. Oublie ? Mettre le
+nouveau dans `ADMIN_PASSWORD` (`backend/.env`) puis, dans `backend/`, lancer `cargo run -- reset-password`.
+Les tests e2e se connectent avec `ADMIN_PASSWORD` : garder cette valeur a jour en local.
+
 ## Structure du projet
 
 ```
@@ -155,6 +159,8 @@ galerie-cheloudiakoff-labomaton/
 | GET/POST | `/api/admin/events` | CRUD evenements |
 | GET/POST | `/api/admin/posts` | CRUD actualites |
 | GET/POST | `/api/admin/media` | CRUD medias |
+| PUT | `/api/auth/password` | Changer son mot de passe |
+| PUT | `/api/admin/gallery` | Horaires et coordonnees |
 | GET | `/api/admin/messages` | Messages contact |
 | GET | `/api/admin/waitlist` | Waitlist Labomaton |
 | GET | `/api/admin/waitlist/export` | Export CSV waitlist |

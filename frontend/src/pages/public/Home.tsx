@@ -5,7 +5,7 @@ import { publicApi } from '@/api/client'
 import { LoadError, Loading, Seo, Tile, grid } from '@/components/public/ui'
 import { Button } from '@/components/ui/button'
 import { useLoad } from '@/hooks/useLoad'
-import { gallery } from '@/lib/gallery'
+import { useGallery } from '@/lib/gallery'
 import { eventPeriod, formatDate, formatDateRange } from '@/lib/utils'
 import type { EventWithDetails } from '@/types'
 
@@ -60,6 +60,7 @@ function VisitItem({ title, children }: { title: string; children: ReactNode }) 
 }
 
 export function Home() {
+  const gallery = useGallery()
   const { data, loading, retry } = useLoad(async () => {
     const [home, events, page] = await Promise.all([
       publicApi.getHome(),
@@ -154,7 +155,7 @@ export function Home() {
               </a>
             </VisitItem>
             <VisitItem title="Ouverture">
-              {gallery.days}<br />{gallery.hours}<br />{gallery.appointment}
+              {gallery.opening.map((line) => <span key={line} className="block">{line}</span>)}
             </VisitItem>
           </div>
         </div>

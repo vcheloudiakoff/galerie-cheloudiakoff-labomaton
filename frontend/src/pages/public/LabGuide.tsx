@@ -5,7 +5,7 @@ import { LoadError, Loading, Seo } from '@/components/public/ui'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useLoad } from '@/hooks/useLoad'
-import { gallery } from '@/lib/gallery'
+import { useGallery } from '@/lib/gallery'
 import { centered, cm, cropFor, euros, shippingFor, unitPrice, type LabCatalog } from '@/lib/lab'
 import { loadPicture, walls, type Picture } from '@/lib/labScene'
 import { drawStory, phase, type Story } from '@/lib/labStory'
@@ -38,6 +38,7 @@ function Choice({ selected, onClick, children, label }: {
 
 function Guide({ catalog, picture, logo }: { catalog: LabCatalog; picture: Picture | null; logo: Picture | null }) {
   const { settings, papers, frames } = catalog
+  const gallery = useGallery()
   const photo = picture ?? { width: 3, height: 4 }
 
   // Trois tailles, du petit au grand, parmi les formats qui recadrent peu la photo d'exemple.
@@ -218,7 +219,7 @@ function Guide({ catalog, picture, logo }: { catalog: LabCatalog; picture: Pictu
     },
     delivery === 'shipping'
       ? { title: 'Elle arrive chez vous', text: "Livraison partout en France. Il ne reste plus qu'à l'accrocher." }
-      : { title: 'À retirer à la galerie', text: `Votre commande vous attend au ${gallery.street}, à Belfort. ${gallery.days}, ${gallery.hours}.` },
+      : { title: 'À retirer à la galerie', text: `Votre commande vous attend au ${gallery.street}, ${gallery.city}. ${[gallery.days, gallery.hours].filter(Boolean).join(', ')}` },
   ]
 
   return (

@@ -16,6 +16,11 @@ const post = { ...common, id: 'p1', title: 'Article test', slug: 'article', body
 const page = { key: 'galerie', title: 'La Galerie', body_md: 'Depuis 1989', hero: null, updated_at: common.created_at }
 const message = { id: 'c1', name: 'Zoé', email: 'zoe@example.com', message: 'Bonjour', status: 'new', created_at: common.created_at }
 
+const gallery = {
+  street: '5 rue du Test', city: '90000 Belfort', email: 'galerie@example.com', phone: '+33 (0)3 00 00 00 00', days: 'Lundi',
+  hours: '9h – 17h', appointment: '', instagram: '', facebook: 'https://facebook.com/x',
+}
+
 const labOrder = {
   id: 'o1', number: 7, token: 'jeton-suivi', name: 'Zoé', email: 'zoe@example.com', phone: null, delivery: 'pickup',
   address: null, postal_code: null, city: null, note: null, status: 'new', items: [], items_cents: 3000,
@@ -27,6 +32,8 @@ const cartItem = {
 }
 
 const responses: Record<string, unknown> = {
+  '/api/public/gallery': gallery,
+  '/api/admin/gallery': gallery,
   '/api/auth/me': { id: 'u1', email: 'admin@example.com', role: 'admin' },
   '/api/public/home': { current_event: event, upcoming_events: [], featured_artists: [alice], latest_posts: [post] },
   '/api/public/artists': [alice, bruno],
@@ -122,7 +129,7 @@ describe('pages publiques', () => {
     ['/evenements/expo', 'Texte expo'],
     ['/actualites', 'Article test'],
     ['/actualites/article', 'Corps article'],
-    ['/contact', 'Jeudi, vendredi, samedi'],
+    ['/contact', '5 rue du Test'],
     ['/labomaton', 'Créer mon tirage'],
     ['/labomaton/creer', 'Choisir une photo'],
     ['/labomaton/comment-ca-marche', 'Encadrez-la'],
@@ -153,14 +160,16 @@ describe('pages publiques', () => {
     open('/contact')
     fireEvent.click(screen.getByText('Envoyer'))
     await screen.findByText('Email invalide')
-    expect(calls).toHaveLength(0)
+    const sent = () => calls.filter((c) => c.method === 'POST')
+    expect(sent()).toHaveLength(0)
 
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Zoé' } })
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'zoe@example.com' } })
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Bonjour la galerie' } })
     fireEvent.click(screen.getByText('Envoyer'))
     await screen.findByText('Message envoyé')
-    expect(calls[0]).toMatchObject({ method: 'POST', path: '/api/public/contact', body: { name: 'Zoé' } })
+    expect(sent()).toHaveLength(1)
+    expect(sent()[0]).toMatchObject({ path: '/api/public/contact', body: { name: 'Zoé' } })
   })
 
   it("inscrit à la liste d'attente", async () => {
@@ -250,9 +259,40 @@ describe('admin', () => {
     ['/admin/commandes', 'À confirmer'],
     ['/admin/labomaton', 'Ouvert au public'],
     ['/admin/waitlist', 'liste@example.com'],
+    ['/admin/reglages', 'Mot de passe'],
   ])('%s affiche « %s »', async (path, text) => {
     open(path, true)
     await screen.findByText(text)
+  })
+
+  it('modifie les horaires et les coordonnées', async () => {
+    open('/admin/reglages', true)
+    fireEvent.change(await screen.findByLabelText('Heures'), { target: { value: '8h – 12h' } })
+    fireEvent.click(screen.getByText('Enregistrer'))
+    await screen.findByText('Enregistré')
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/admin/gallery', body: { ...gallery, hours: '8h – 12h' } })
+  })
+
+  it('change le mot de passe', async () => {
+    open('/admin/reglages', true)
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    await screen.findByLabelText('Heures')
+    fill('Mot de passe actuel', 'ancien')
+    fill('Nouveau mot de passe', 'nouveau-secret')
+    fill('Nouveau mot de passe, encore une fois', 'autre-secret')
+    const send = () => fireEvent.click(screen.getByText('Changer le mot de passe'))
+    send()
+    await screen.findByText('Les deux nouveaux mots de passe sont différents.')
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+
+    fill('Nouveau mot de passe, encore une fois', 'nouveau-secret')
+    failing['PUT /api/auth/password'] = 403
+    send()
+    await screen.findByText('Le mot de passe actuel est incorrect.')
+    delete failing['PUT /api/auth/password']
+    send()
+    await screen.findByText('Mot de passe changé')
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)).toMatchObject({ path: '/api/auth/password', body: { current: 'ancien', new: 'nouveau-secret' } })
   })
 
   it('modifie le catalogue Labomaton', async () => {

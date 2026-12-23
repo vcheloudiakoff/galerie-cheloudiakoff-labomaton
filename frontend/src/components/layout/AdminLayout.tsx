@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
-import { Calendar, ExternalLink, FileText, Frame, House, Images, LogOut, Mail, Menu, Newspaper, Package, Palette, Users, X } from 'lucide-react'
+import { Calendar, ExternalLink, FileText, Frame, House, Images, LogOut, Mail, Menu, Newspaper, Package, Palette, Settings, Users, X } from 'lucide-react'
 import { Confirm } from '@/components/admin/Confirm'
 import { Waiting } from '@/components/admin/ui'
 import { Toaster } from '@/components/ui/toaster'
@@ -24,6 +24,7 @@ const groups = [
     { to: '/admin/medias', icon: Images, label: 'Images' },
     { to: '/admin/pages', icon: FileText, label: 'Pages' },
     { to: '/admin/labomaton', icon: Frame, label: 'Labomaton', also: '/admin/waitlist' },
+    { to: '/admin/reglages', icon: Settings, label: 'Réglages' },
   ],
 ]
 type Entry = { to: string; also?: string }

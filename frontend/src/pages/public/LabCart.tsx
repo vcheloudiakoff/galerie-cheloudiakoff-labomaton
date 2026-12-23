@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useLoad } from '@/hooks/useLoad'
-import { gallery } from '@/lib/gallery'
+import { useGallery } from '@/lib/gallery'
 import { cm, euros, printSize, shippingFor } from '@/lib/lab'
 import { cart, resolve, useCart } from '@/lib/labCart'
 
@@ -46,6 +46,7 @@ export function LabCart() {
     defaultValues: { name: '', email: '', phone: '', delivery: 'pickup', address: '', postal_code: '', city: '', note: '' },
   })
   const delivery = watch('delivery')
+  const gallery = useGallery()
 
   if (loading) return <Loading />
   if (!catalog) return <LoadError onRetry={retry} />

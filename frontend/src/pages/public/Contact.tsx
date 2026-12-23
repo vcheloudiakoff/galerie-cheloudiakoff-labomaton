@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Page, Seo } from '@/components/public/ui'
-import { gallery } from '@/lib/gallery'
+import { useGallery } from '@/lib/gallery'
 
 const contactSchema = z.object({
   name: z.string().min(1, 'Le nom est requis'),
@@ -19,6 +19,7 @@ const contactSchema = z.object({
 type ContactForm = z.infer<typeof contactSchema>
 
 export function Contact() {
+  const gallery = useGallery()
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -56,13 +57,11 @@ export function Contact() {
             </address>
             <div>
               <h2 className="text-sm text-muted-foreground mb-1">Ouverture</h2>
-              {gallery.days}<br />
-              {gallery.hours}<br />
-              {gallery.appointment}
+              {gallery.opening.map((line) => <span key={line} className="block">{line}</span>)}
             </div>
             <div>
               <h2 className="text-sm text-muted-foreground mb-1">Téléphone et email</h2>
-              <a href={gallery.phoneHref} className="hover:underline">{gallery.phone}</a><br />
+              {gallery.phone && <><a href={gallery.phoneHref} className="hover:underline">{gallery.phone}</a><br /></>}
               <a href={`mailto:${gallery.email}`} className="hover:underline">{gallery.email}</a>
             </div>
           </div>

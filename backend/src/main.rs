@@ -83,9 +83,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Running migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
 
+    let failed = |e: error::AppError| format!("{e:?}");
+    if std::env::args().nth(1).as_deref() == Some("reset-password") {
+        db::reset_admin_password(&pool, &config).await.map_err(failed)?;
+        println!("Mot de passe de {} remis a celui de ADMIN_PASSWORD.", config.admin_email);
+        return Ok(());
+    }
+
     let s3_client = s3_client(&config);
 
-    db::seed_admin(&pool, &config).await?;
+    db::seed_admin(&pool, &config).await.map_err(failed)?;
 
     let state = AppState {
         db: pool,
