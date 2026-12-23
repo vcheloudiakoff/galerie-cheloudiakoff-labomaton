@@ -36,9 +36,9 @@ export const walls = [
 ]
 
 /** Hauteur de pièce visible, en mm. */
-const ROOM = 2700
-const FLOOR = 330
-const EYE_LEVEL = 1550
+export const ROOM = 2700
+export const FLOOR = 330
+export const EYE_LEVEL = 1550
 
 function shade(hex: string, amount: number): string {
   const target = amount > 0 ? 255 : 0
@@ -57,7 +57,7 @@ function random(seed: number) {
   }
 }
 
-function drawWall(ctx: CanvasRenderingContext2D, W: number, H: number, spec: SceneSpec) {
+export function drawWall(ctx: CanvasRenderingContext2D, W: number, H: number, spec: Pick<SceneSpec, 'wall' | 'view'>) {
   ctx.fillStyle = spec.wall
   ctx.fillRect(0, 0, W, H)
   const light = ctx.createRadialGradient(W * 0.42, H * 0.2, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.8)
@@ -113,7 +113,8 @@ export function roomLight(picture: HTMLCanvasElement): string {
   return `rgb(${mean.map((c) => Math.round(255 * brightness * (0.75 + (0.25 * c) / strongest))).join(',')})`
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, outer: Rect, t: number, frame: LabFrame) {
+/** `spread` écarte les quatre baguettes, pour montrer l'assemblage. */
+export function drawFrame(ctx: CanvasRenderingContext2D, outer: Rect, t: number, frame: LabFrame, spread = 0) {
   const { x, y, w, h } = outer
   // Quatre baguettes coupées en onglet, éclairées depuis le haut à gauche.
   const sides = [
@@ -123,8 +124,10 @@ function drawFrame(ctx: CanvasRenderingContext2D, outer: Rect, t: number, frame:
     { light: 0.06, points: [[x, y + h], [x, y], [x + t, y + t], [x + t, y + h - t]], across: true, edge: [x, x + t] },
   ]
   const next = random(7)
-  for (const side of sides) {
+  const outward = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+  for (const [i, side] of sides.entries()) {
     ctx.save()
+    ctx.translate(outward[i][0] * spread, outward[i][1] * spread)
     ctx.beginPath()
     side.points.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)))
     ctx.closePath()
@@ -160,6 +163,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, outer: Rect, t: number, frame:
     }
     ctx.restore()
   }
+  if (spread) return
   ctx.strokeStyle = 'rgba(0,0,0,0.22)'
   ctx.lineWidth = 0.6
   for (const [ax, ay, bx, by] of [
@@ -195,13 +199,13 @@ function innerShadow(ctx: CanvasRenderingContext2D, r: Rect, size: number, stren
 }
 
 /** Taille hors tout du tirage encadré, en mm. */
-function outerSize({ print, frame, mat }: SceneSpec) {
+export function outerSize({ print, frame, mat }: Pick<SceneSpec, 'print' | 'frame' | 'mat'>) {
   const margin = frame ? 2 * (mat + frame.width_mm) : 0
   return { w: print.width + margin, h: print.height + margin }
 }
 
 /** Dessine le tirage encadré et son ombre dans `outer`. Renvoie l'emplacement de la photo. */
-function drawPrint(ctx: CanvasRenderingContext2D, outer: Rect, scale: number, spec: SceneSpec): Rect {
+export function drawPrint(ctx: CanvasRenderingContext2D, outer: Rect, scale: number, spec: SceneSpec): Rect {
   const { frame, crop, picture } = spec
   const border = frame ? frame.width_mm : 0
   const mat = frame ? spec.mat : 0
@@ -385,6 +389,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const centerY = room ? H - (FLOOR + EYE_LEVEL) * scale : H * 0.49
   drawWall(ctx, W, H, spec)
   return drawPrint(ctx, { x: W / 2 - (w * scale) / 2, y: centerY - (h * scale) / 2, w: w * scale, h: h * scale }, scale, spec)
+}
+
+/** Photo d'exemple chargée depuis le site. */
+export function loadPicture(url: string): Promise<Picture> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = reject
+    image.src = url
+  })
 }
 
 /** Vignette JPEG pour le panier. */

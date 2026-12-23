@@ -1,80 +1,80 @@
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
+import { Bold, Heading2, Italic, Link, List } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-interface MarkdownEditorProps {
+const tools = [
+  { label: 'Sous-titre', icon: Heading2, line: '## ' },
+  { label: 'Gras', icon: Bold, before: '**', after: '**' },
+  { label: 'Italique', icon: Italic, before: '*', after: '*' },
+  { label: 'Lien', icon: Link, before: '[', after: '](https://)' },
+  { label: 'Liste', icon: List, line: '- ' },
+]
+
+/** Texte mis en forme avec des boutons ; enregistré en Markdown. */
+export function MarkdownEditor({ label, value, onChange, rows = 10 }: {
+  label: string
   value: string
   onChange: (value: string) => void
   rows?: number
-  placeholder?: string
-  label?: string
-}
+}) {
+  const id = useId()
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [preview, setPreview] = useState(false)
 
-export function MarkdownEditor({
-  value,
-  onChange,
-  rows = 8,
-  placeholder,
-  label,
-}: MarkdownEditorProps) {
-  const [mode, setMode] = useState<'edit' | 'preview'>('edit')
+  const apply = ({ line, before = '', after = '' }: (typeof tools)[number]) => {
+    const { selectionStart: from, selectionEnd: to } = area.current!
+    let next: string
+    let selection: [number, number]
+    if (line) {
+      const start = value.lastIndexOf('\n', from - 1) + 1
+      const block = value.slice(start, to).split('\n').map((text) => line + text).join('\n')
+      next = value.slice(0, start) + block + value.slice(to)
+      selection = [start + block.length, start + block.length]
+    } else {
+      const text = value.slice(from, to) || 'texte'
+      next = value.slice(0, from) + before + text + after + value.slice(to)
+      selection = [from + before.length, from + before.length + text.length]
+    }
+    onChange(next)
+    requestAnimationFrame(() => {
+      area.current?.focus()
+      area.current?.setSelectionRange(...selection)
+    })
+  }
 
   return (
-    <div className="space-y-2">
-      {label && <label className="text-sm font-medium">{label}</label>}
-      <div className="border rounded-lg overflow-hidden">
-        <div className="flex border-b bg-muted/50">
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium mb-1.5">{label}</label>
+      <div className="rounded-md border border-input focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+        <div className="flex items-center border-b px-1 py-1">
+          {tools.map((tool) => (
+            <button
+              key={tool.label} type="button" title={tool.label} aria-label={tool.label} disabled={preview} onClick={() => apply(tool)}
+              className="flex h-9 w-9 items-center justify-center rounded hover:bg-accent disabled:opacity-30"
+            >
+              <tool.icon className="h-4 w-4" />
+            </button>
+          ))}
           <button
-            type="button"
-            onClick={() => setMode('edit')}
-            className={cn(
-              'px-4 py-2 text-sm font-medium transition-colors',
-              mode === 'edit'
-                ? 'bg-background text-foreground border-b-2 border-primary -mb-px'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            Éditer
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('preview')}
-            className={cn(
-              'px-4 py-2 text-sm font-medium transition-colors',
-              mode === 'preview'
-                ? 'bg-background text-foreground border-b-2 border-primary -mb-px'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
+            type="button" aria-pressed={preview} onClick={() => setPreview(!preview)}
+            className={cn('ml-auto h-9 rounded px-3 text-sm hover:bg-accent', preview && 'bg-accent font-medium')}
           >
             Aperçu
           </button>
         </div>
-
-        {mode === 'edit' ? (
-          <Textarea
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            rows={rows}
-            placeholder={placeholder}
-            className="border-0 rounded-none focus-visible:ring-0 focus-visible:ring-offset-0"
-          />
-        ) : (
-          <div
-            className="p-4 min-h-[200px] prose prose-sm max-w-none dark:prose-invert"
-            style={{ minHeight: `${rows * 1.5 + 2}rem` }}
-          >
-            {value ? (
-              <ReactMarkdown>{value}</ReactMarkdown>
-            ) : (
-              <p className="text-muted-foreground italic">Aucun contenu</p>
-            )}
+        {preview ? (
+          <div className="prose p-4" style={{ minHeight: `${rows * 1.5 + 1}rem` }}>
+            <ReactMarkdown>{value || '*Aucun texte*'}</ReactMarkdown>
           </div>
+        ) : (
+          <Textarea
+            id={id} ref={area} rows={rows} value={value} onChange={(e) => onChange(e.target.value)}
+            className="border-0 leading-6 focus-visible:ring-0 focus-visible:ring-offset-0"
+          />
         )}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Supporte le format Markdown: **gras**, *italique*, [lien](url), # titre, etc.
-      </p>
     </div>
   )
 }

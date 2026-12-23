@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Helmet } from 'react-helmet-async'
+import { Link, useParams } from 'react-router-dom'
+import { ChevronLeft } from 'lucide-react'
 import { adminApi } from '@/api/client'
+import { ask } from '@/components/admin/Confirm'
+import { Failed, Nothing, PageHead, Segments, Select, Split, splitRow, Waiting } from '@/components/admin/ui'
 import { Button } from '@/components/ui/button'
 import { notifyError } from '@/components/ui/toaster'
+import { refreshBadges } from '@/hooks/useBadges'
 import { cm, euros, orderNumber, statusLabels, type LabOrder, type LabOrderItem, type LabStatus } from '@/lib/lab'
 import { cutPicture, whole } from '@/lib/labScene'
 import { cn, formatDate } from '@/lib/utils'
@@ -88,87 +92,126 @@ function Item({ item, reference }: { item: LabOrderItem; reference: string }) {
   )
 }
 
+/** L'étape suivante d'une commande, et le bouton qui y mène. */
+function nextStep(order: LabOrder): { status: LabStatus; action: string } | undefined {
+  switch (order.status) {
+    case 'new': return { status: 'confirmed', action: 'Confirmer la commande' }
+    case 'confirmed': return { status: 'production', action: 'Lancer la fabrication' }
+    case 'production': return { status: 'ready', action: order.delivery === 'pickup' ? 'Marquer comme prête' : 'Marquer comme expédiée' }
+    case 'ready': return { status: 'done', action: 'Terminer' }
+  }
+}
+
+function Detail({ order, onStatus }: { order: LabOrder; onStatus: (status: LabStatus) => void }) {
+  const reference = orderNumber(order.number)
+  const next = nextStep(order)
+  const link = 'underline underline-offset-4'
+  return (
+    <section aria-label={reference}>
+      <Link to="/admin/commandes" className="lg:hidden inline-flex items-center gap-1 text-sm text-muted-foreground mb-4">
+        <ChevronLeft className="h-4 w-4" />Commandes
+      </Link>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold">{order.name}</h2>
+          <p className="text-sm text-muted-foreground">{reference}, {formatDate(order.created_at)}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Select aria-label="État" value={order.status} onChange={(e) => onStatus(e.target.value as LabStatus)}>
+            {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+          {next && <Button onClick={() => onStatus(next.status)}>{next.action}</Button>}
+        </div>
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">
+        Le client voit cet état sur <a className={link} href={`/labomaton/commande/${order.token}`} target="_blank" rel="noopener noreferrer">sa page de suivi</a>. Aucun email ne lui est envoyé.
+      </p>
+      <dl className="my-6 grid sm:grid-cols-2 gap-4 rounded-md bg-muted/60 p-4 text-sm">
+        <div>
+          <dt className="text-muted-foreground">Contact</dt>
+          <dd><a className={link} href={`mailto:${order.email}?subject=${encodeURIComponent(`Votre commande ${reference}`)}`}>{order.email}</a></dd>
+          {order.phone && <dd><a className={link} href={`tel:${order.phone}`}>{order.phone}</a></dd>}
+        </div>
+        <div>
+          <dt className="text-muted-foreground">{order.delivery === 'pickup' ? 'Retrait' : 'Livraison'}</dt>
+          <dd>{order.delivery === 'pickup' ? 'À la galerie' : <>{order.address}<br />{order.postal_code} {order.city}</>}</dd>
+        </div>
+        {order.note && (
+          <div className="sm:col-span-2">
+            <dt className="text-muted-foreground">Message du client</dt>
+            <dd className="whitespace-pre-wrap">{order.note}</dd>
+          </div>
+        )}
+      </dl>
+      <ul>
+        {order.items.map((item, i) => <Item key={`${order.id}-${i}`} item={item} reference={`${reference}-${i + 1}`} />)}
+      </ul>
+      <p className="border-t pt-4 text-right">
+        {order.shipping_cents > 0 && <span className="block text-sm text-muted-foreground">Livraison : {euros(order.shipping_cents)}</span>}
+        <span className="font-medium">Total : {euros(order.total_cents)}</span>
+      </p>
+    </section>
+  )
+}
+
+const closed = (order: LabOrder) => order.status === 'done' || order.status === 'cancelled'
+
 export function AdminLabOrders() {
+  const { id } = useParams()
   const [orders, setOrders] = useState<LabOrder[]>()
-  const [selectedId, setSelectedId] = useState<string>()
+  const [failed, setFailed] = useState(false)
+  const [view, setView] = useState<'open' | 'closed'>()
 
-  useEffect(() => {
-    adminApi.listLabOrders().then(setOrders).catch((error) => {
-      notifyError(error)
-      setOrders([])
-    })
-  }, [])
+  const load = () => {
+    setFailed(false)
+    adminApi.listLabOrders().then(setOrders).catch(() => setFailed(true))
+  }
+  useEffect(load, [])
 
-  const setStatus = async (id: string, status: LabStatus) => {
+  const setStatus = async (order: LabOrder, status: LabStatus) => {
+    if (status === 'cancelled' && !(await ask({ title: 'Annuler cette commande ?', text: 'Le client le verra sur sa page de suivi.', action: 'Annuler la commande' }))) return
     try {
-      const updated = await adminApi.updateLabOrderStatus(id, status)
-      setOrders((list) => list?.map((o) => (o.id === id ? updated : o)))
+      const updated = await adminApi.updateLabOrderStatus(order.id, status)
+      setOrders((list) => list?.map((o) => (o.id === order.id ? updated : o)))
+      refreshBadges()
     } catch (error) {
       notifyError(error)
     }
   }
 
-  const selected = orders?.find((o) => o.id === selectedId)
+  const selected = orders?.find((o) => o.id === id)
+  const shownView = view ?? (selected && closed(selected) ? 'closed' : 'open')
+  const shown = orders?.filter((o) => closed(o) === (shownView === 'closed')) ?? []
 
   return (
     <>
-      <Helmet><title>Commandes - Admin</title></Helmet>
-      <h1 className="text-2xl font-semibold mb-6">Commandes</h1>
-      {!orders ? (
-        <p className="text-muted-foreground" role="status">Chargement…</p>
-      ) : !orders.length ? (
-        <p className="text-muted-foreground">Aucune commande pour le moment.</p>
-      ) : (
-        <div className="grid lg:grid-cols-[20rem_minmax(0,1fr)] gap-8 items-start">
-          <ul className="space-y-2">
-            {orders.map((order) => (
-              <li key={order.id}>
-                <button
-                  type="button" aria-pressed={order.id === selectedId} onClick={() => setSelectedId(order.id)}
-                  className={cn('w-full text-left border rounded-md p-4 hover:bg-muted/50', order.id === selectedId && 'border-foreground')}
-                >
-                  <span className="flex justify-between gap-3 font-medium"><span className="truncate">{order.name}</span><span>{euros(order.total_cents)}</span></span>
-                  <span className="flex justify-between gap-3 text-sm text-muted-foreground mt-1">
-                    <span>{orderNumber(order.number)}, {formatDate(order.created_at, { day: 'numeric', month: 'short' })}</span>
-                    <span className={cn(order.status === 'new' && 'text-foreground font-medium')}>{statusLabels[order.status]}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {selected && (
-            <section className="border rounded-md p-5" aria-label={orderNumber(selected.number)}>
-              <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
-                <div className="text-sm space-y-1">
-                  <h2 className="text-lg font-semibold">{selected.name}</h2>
-                  <p><a className="underline underline-offset-4" href={`mailto:${selected.email}?subject=${encodeURIComponent(`Votre commande ${orderNumber(selected.number)}`)}`}>{selected.email}</a></p>
-                  {selected.phone && <p><a href={`tel:${selected.phone}`}>{selected.phone}</a></p>}
-                  <p>{selected.delivery === 'pickup' ? 'Retrait à la galerie' : `Livraison : ${selected.address}, ${selected.postal_code} ${selected.city}`}</p>
-                  <p><a className="underline underline-offset-4" href={`/labomaton/commande/${selected.token}`} target="_blank" rel="noopener noreferrer">Page de suivi du client</a></p>
-                </div>
-                <label className="text-sm">
-                  <span className="block text-muted-foreground mb-1">État</span>
-                  <select
-                    value={selected.status} onChange={(e) => setStatus(selected.id, e.target.value as LabStatus)}
-                    className="h-10 rounded-md border border-input bg-background px-3"
-                  >
-                    {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </label>
-              </div>
-              {selected.note && <p className="bg-muted rounded-md p-4 text-sm mb-5 whitespace-pre-wrap">{selected.note}</p>}
-              <ul>
-                {selected.items.map((item, i) => (
-                  <Item key={`${selected.id}-${i}`} item={item} reference={`${orderNumber(selected.number)}-${i + 1}`} />
+      <PageHead title="Commandes" />
+      {failed ? <Failed onRetry={load} /> : !orders ? <Waiting /> : !orders.length ? <Nothing>Aucune commande pour le moment.</Nothing> : (
+        <Split
+          list={
+            <>
+              <Segments
+                label="Afficher" value={shownView} onChange={setView}
+                options={[{ value: 'open', label: 'En cours' }, { value: 'closed', label: 'Terminées' }]}
+              />
+              {!shown.length && <Nothing>Aucune commande ici.</Nothing>}
+              <ul className="mt-3 -mx-3 space-y-0.5">
+                {shown.map((order) => (
+                  <li key={order.id}>
+                    <Link to={`/admin/commandes/${order.id}`} aria-current={order.id === id || undefined} className={splitRow(order.id === id)}>
+                      <span className="flex justify-between gap-3 font-medium"><span className="truncate">{order.name}</span><span>{euros(order.total_cents)}</span></span>
+                      <span className="flex justify-between gap-3 text-sm text-muted-foreground mt-0.5">
+                        <span>{orderNumber(order.number)}, {formatDate(order.created_at, { day: 'numeric', month: 'short', year: undefined })}</span>
+                        <span className={cn(order.status === 'new' && 'text-foreground font-medium')}>{statusLabels[order.status]}</span>
+                      </span>
+                    </Link>
+                  </li>
                 ))}
               </ul>
-              <p className="border-t pt-4 text-right">
-                {selected.shipping_cents > 0 && <span className="block text-sm text-muted-foreground">Livraison : {euros(selected.shipping_cents)}</span>}
-                Total : {euros(selected.total_cents)}
-              </p>
-            </section>
-          )}
-        </div>
+            </>
+          }
+          detail={selected && <Detail order={selected} onStatus={(status) => setStatus(selected, status)} />}
+        />
       )}
     </>
   )

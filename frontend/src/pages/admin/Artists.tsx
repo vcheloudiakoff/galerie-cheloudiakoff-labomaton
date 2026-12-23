@@ -1,276 +1,78 @@
-import { useEffect, useState } from 'react'
-import { Helmet } from 'react-helmet-async'
-import { Plus, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { adminApi } from '@/api/client'
-import { Button } from '@/components/ui/button'
-import { notify, notifyError } from '@/components/ui/toaster'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { MediaPicker } from '@/components/admin/MediaPicker'
+import { Collection } from '@/components/admin/Collection'
+import { ImageField } from '@/components/admin/ImageField'
 import { MarkdownEditor } from '@/components/admin/MarkdownEditor'
-import { RowActions } from '@/components/admin/RowActions'
-import type { ArtistWithPortrait, Media } from '@/types'
+import { Field } from '@/components/admin/ui'
+import { Input } from '@/components/ui/input'
+import { sorted, useList } from '@/hooks/useList'
+import { artistWarning } from '@/lib/adminChecks'
+import type { ArtistWithPortrait } from '@/types'
+
+const api = {
+  list: sorted(() => adminApi.listArtists()),
+  create: adminApi.createArtist,
+  update: adminApi.updateArtist,
+  remove: adminApi.deleteArtist,
+  toggle: adminApi.toggleArtistPublish,
+}
+const loadWorks = async () => (await Promise.all([adminApi.listArtworks(), adminApi.listEditions()])).flat()
 
 export function AdminArtists() {
-  const [artists, setArtists] = useState<ArtistWithPortrait[]>([])
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
-  const [editing, setEditing] = useState<ArtistWithPortrait | null>(null)
-  const [creating, setCreating] = useState(false)
-
-  const loadArtists = () => {
-    setLoading(true)
-    adminApi.listArtists(search || undefined)
-      .then(setArtists)
-      .catch(notifyError)
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(() => {
-    const timer = setTimeout(loadArtists, 300)
-    return () => clearTimeout(timer)
-  }, [search])
-
-  const handleTogglePublish = async (artist: ArtistWithPortrait) => {
-    try {
-      const updated = await adminApi.toggleArtistPublish(artist.id)
-      setArtists(artists.map(a => a.id === updated.id ? { ...a, ...updated } : a))
-    } catch (error) {
-      notifyError(error)
-    }
-  }
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cet artiste, avec toutes ses œuvres et éditions ?')) return
-    try {
-      await adminApi.deleteArtist(id)
-      setArtists(artists.filter(a => a.id !== id))
-    } catch (error) {
-      notifyError(error)
-    }
-  }
-
-  const handleSave = async (data: Partial<ArtistWithPortrait>) => {
-    try {
-      if (editing) {
-        await adminApi.updateArtist(editing.id, data)
-      } else {
-        await adminApi.createArtist(data)
-      }
-      setEditing(null)
-      setCreating(false)
-      notify('Enregistré')
-      loadArtists()
-    } catch (error) {
-      notifyError(error)
-    }
-  }
+  const works = useList(loadWorks)
+  const count = (id: string) => works?.filter((w) => w.artist_id === id).length ?? 0
 
   return (
-    <>
-      <Helmet>
-        <title>Artistes - Admin</title>
-      </Helmet>
-
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <h1 className="text-2xl font-semibold">Artistes</h1>
-          <Button onClick={() => { setEditing(null); setCreating(true) }}>
-            <Plus className="h-4 w-4 mr-2" />
-            Nouveau
-          </Button>
-        </div>
-
-        {/* Search */}
-        <div className={creating || editing ? 'hidden' : 'relative mb-6'}>
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Rechercher..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-
-        {/* Form */}
-        {(creating || editing) && (
-          <ArtistForm
-            key={editing?.id ?? 'new'}
-            artist={editing}
-            onSave={handleSave}
-            onCancel={() => { setEditing(null); setCreating(false) }}
-          />
-        )}
-
-        {/* List */}
-        {creating || editing ? null : loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+    <Collection
+      title="Artistes" path="/admin/artistes" api={api}
+      words={{ create: 'Nouvel artiste', remove: 'Supprimer cet artiste', empty: 'Aucun artiste pour le moment.' }}
+      removeText="Toutes ses œuvres et éditions seront supprimées aussi. Pour le masquer sans rien perdre, mettez-le plutôt en brouillon."
+      name={(a) => a.name}
+      detail={(a) => (!works ? '' : !count(a.id) ? 'Aucune œuvre' : count(a.id) === 1 ? '1 œuvre' : `${count(a.id)} œuvres`)}
+      image={(a) => a.portrait ?? works?.find((w) => w.artist_id === a.id && w.media?.length)?.media[0]}
+      href={(a) => `/artistes/${a.slug}`}
+      warning={(a) => works && artistWarning(a, works)}
+      toValues={(a: ArtistWithPortrait | null) => ({
+        id: a?.id,
+        name: a?.name ?? '',
+        bio: a?.bio_md ?? '',
+        portrait: a?.portrait ? [a.portrait] : [],
+        artsper: a?.artsper_url ?? '',
+        website: a?.website_url ?? '',
+        instagram: a?.instagram_url ?? '',
+        published: a?.published ?? false,
+      })}
+      toPayload={(v) => ({
+        name: v.name.trim(),
+        bio_md: v.bio || null,
+        portrait_media_id: v.portrait[0]?.id ?? null,
+        artsper_url: v.artsper || null,
+        website_url: v.website || null,
+        instagram_url: v.instagram || null,
+        published: v.published,
+      })}
+      main={(v, set) => (
+        <>
+          <Field label="Nom"><Input required value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+          <MarkdownEditor label="Biographie" value={v.bio} onChange={(bio) => set({ bio })} />
+          <div className="grid sm:grid-cols-3 gap-4">
+            <Field label="Artsper"><Input type="url" placeholder="https://" value={v.artsper} onChange={(e) => set({ artsper: e.target.value })} /></Field>
+            <Field label="Site web"><Input type="url" placeholder="https://" value={v.website} onChange={(e) => set({ website: e.target.value })} /></Field>
+            <Field label="Instagram"><Input type="url" placeholder="https://" value={v.instagram} onChange={(e) => set({ instagram: e.target.value })} /></Field>
           </div>
-        ) : artists.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">Aucun artiste</p>
-        ) : (
-          <div className="space-y-2">
-            {artists.map((artist) => (
-              <div
-                key={artist.id}
-                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
-              >
-                <div
-                  className="flex items-center gap-4 flex-1 min-w-0 cursor-pointer"
-                  onClick={() => setEditing(artist)}
-                >
-                  <div className="w-12 h-12 rounded-full overflow-hidden bg-muted flex-shrink-0">
-                    {artist.portrait ? (
-                      <img
-                        src={artist.portrait.url}
-                        alt={artist.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                        {artist.name[0]}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold truncate">{artist.name}</h3>
-                    <p className="text-sm text-muted-foreground">/{artist.slug}</p>
-                  </div>
-                </div>
-                <RowActions
-                  published={artist.published}
-                  href={`/artistes/${artist.slug}`}
-                  onToggle={() => handleTogglePublish(artist)}
-                  onEdit={() => setEditing(artist)}
-                  onDelete={() => handleDelete(artist.id)}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </>
-  )
-}
-
-function ArtistForm({
-  artist,
-  onSave,
-  onCancel,
-}: {
-  artist: ArtistWithPortrait | null
-  onSave: (data: Partial<ArtistWithPortrait> & { portrait_media_id?: string | null }) => void
-  onCancel: () => void
-}) {
-  const [name, setName] = useState(artist?.name || '')
-  const [bio, setBio] = useState(artist?.bio_md || '')
-  const [artsperUrl, setArtsperUrl] = useState(artist?.artsper_url || '')
-  const [websiteUrl, setWebsiteUrl] = useState(artist?.website_url || '')
-  const [instagramUrl, setInstagramUrl] = useState(artist?.instagram_url || '')
-  const [published, setPublished] = useState(artist?.published || false)
-  const [portraitId, setPortraitId] = useState<string | null>(artist?.portrait_media_id || null)
-  const [portrait, setPortrait] = useState<Media | null>(artist?.portrait || null)
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    onSave({
-      name,
-      bio_md: bio || null,
-      artsper_url: artsperUrl || null,
-      website_url: websiteUrl || null,
-      instagram_url: instagramUrl || null,
-      published,
-      portrait_media_id: portraitId,
-    })
-  }
-
-  const handlePortraitChange = (mediaId: string | null, media: Media | null) => {
-    setPortraitId(mediaId)
-    setPortrait(media)
-  }
-
-  return (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle>{artist ? 'Modifier' : 'Nouvel artiste'}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid md:grid-cols-[200px_1fr] gap-6">
-            <MediaPicker
-              value={portraitId}
-              onChange={handlePortraitChange}
-              label="Portrait"
-              preview={portrait}
-            />
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Nom *</Label>
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <MarkdownEditor
-                value={bio}
-                onChange={setBio}
-                rows={4}
-                label="Biographie"
-              />
-            </div>
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>URL Artsper</Label>
-              <Input
-                type="url"
-                value={artsperUrl}
-                onChange={(e) => setArtsperUrl(e.target.value)}
-                placeholder="https://artsper.com/..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Site web</Label>
-              <Input
-                type="url"
-                value={websiteUrl}
-                onChange={(e) => setWebsiteUrl(e.target.value)}
-                placeholder="https://..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Instagram</Label>
-              <Input
-                type="url"
-                value={instagramUrl}
-                onChange={(e) => setInstagramUrl(e.target.value)}
-                placeholder="https://instagram.com/..."
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={published}
-              onCheckedChange={setPublished}
-            />
-            <Label>Publié</Label>
-          </div>
-
-          <div className="flex gap-2">
-            <Button type="submit">Enregistrer</Button>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Annuler
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+        </>
+      )}
+      side={(v, set) => (
+        <>
+          <ImageField label="Portrait" value={v.portrait} artistId={v.id} onChange={(portrait) => set({ portrait })} />
+          {v.id && (
+            <p className="flex flex-col gap-2 text-sm">
+              <Link className="underline underline-offset-4" to={`/admin/oeuvres?artiste=${v.id}`}>Ses œuvres</Link>
+              <Link className="underline underline-offset-4" to={`/admin/editions?artiste=${v.id}`}>Ses éditions</Link>
+            </p>
+          )}
+        </>
+      )}
+    />
   )
 }

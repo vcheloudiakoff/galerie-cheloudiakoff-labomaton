@@ -1,164 +1,72 @@
-import { useEffect, useState } from 'react'
-import { Helmet } from 'react-helmet-async'
-import { Pencil } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { ChevronRight } from 'lucide-react'
 import { adminApi } from '@/api/client'
-import { Button } from '@/components/ui/button'
-import { notify, notifyError } from '@/components/ui/toaster'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { MediaPicker } from '@/components/admin/MediaPicker'
+import { Editor } from '@/components/admin/Editor'
+import { ImageField } from '@/components/admin/ImageField'
 import { MarkdownEditor } from '@/components/admin/MarkdownEditor'
-import type { PageWithHero, Media } from '@/types'
+import { Failed, Field, Nothing, PageHead, Waiting } from '@/components/admin/ui'
+import { Input } from '@/components/ui/input'
+import { useLoad } from '@/hooks/useLoad'
+
+/** Ce que le site affiche de chaque page. Les autres pages n'ont rien à modifier ici. */
+const known: Record<string, { name: string; about: string; href: string; text: string; image: string; title: boolean }> = {
+  accueil: {
+    name: 'Accueil', about: 'La phrase sous le logo et la grande image', href: '/',
+    text: 'Phrase sous le logo', image: "Image d'accueil", title: false,
+  },
+  galerie: { name: 'La Galerie', about: 'Le texte de présentation et son image', href: '/galerie', text: 'Texte', image: 'Image', title: true },
+}
 
 export function AdminPages() {
-  const [pages, setPages] = useState<PageWithHero[]>([])
-  const [loading, setLoading] = useState(true)
-  const [editing, setEditing] = useState<PageWithHero | null>(null)
+  const { key } = useParams()
+  const [version, setVersion] = useState(0)
+  const { data, loading, retry } = useLoad(() => adminApi.listPages(), String(version))
+  const head = <PageHead title="Pages" />
 
-  const loadPages = () => {
-    setLoading(true)
-    adminApi.listPages()
-      .then(setPages)
-      .catch(notifyError)
-      .finally(() => setLoading(false))
-  }
+  if (loading) return <>{!key && head}<Waiting /></>
+  if (!data) return <>{head}<Failed onRetry={retry} /></>
+  const pages = data.filter((p) => p.key in known)
 
-  useEffect(() => {
-    loadPages()
-  }, [])
-
-  const handleSave = async (data: Partial<PageWithHero>) => {
-    if (!editing) return
-    try {
-      await adminApi.updatePage(editing.key, data)
-      notify('Enregistré')
-      loadPages()
-      setEditing(null)
-    } catch (error) {
-      notifyError(error)
-    }
+  if (key) {
+    const page = pages.find((p) => p.key === key)
+    if (!page) return <>{head}<Nothing>Cette page n'existe pas.</Nothing></>
+    const info = known[key]
+    return (
+      <Editor
+        key={key} title={info.name} back="/admin/pages" backLabel="Pages" href={info.href}
+        initial={{ title: page.title, body: page.body_md ?? '', hero: page.hero ? [page.hero] : [] }}
+        onSave={(v) => adminApi.updatePage(key, { title: v.title, body_md: v.body || null, hero_media_id: v.hero[0]?.id ?? null }).then(() => setVersion(version + 1))}
+        main={(v, set) => (
+          <>
+            {info.title && <Field label="Titre"><Input required value={v.title} onChange={(e) => set({ title: e.target.value })} /></Field>}
+            <MarkdownEditor label={info.text} rows={info.title ? 14 : 3} value={v.body} onChange={(body) => set({ body })} />
+          </>
+        )}
+        side={(v, set) => <ImageField label={info.image} value={v.hero} onChange={(hero) => set({ hero })} />}
+      />
+    )
   }
 
   return (
     <>
-      <Helmet>
-        <title>Pages - Admin</title>
-      </Helmet>
-
-      <div>
-        <h1 className="text-2xl font-semibold mb-6">Pages</h1>
-
-        {editing && (
-          <PageForm
-            key={editing.key}
-            page={editing}
-            onSave={handleSave}
-            onCancel={() => setEditing(null)}
-          />
-        )}
-
-        {editing ? null : loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-          </div>
-        ) : pages.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">Aucune page</p>
-        ) : (
-          <div className="space-y-2">
-            {pages.map((page) => (
-              <div
-                key={page.key}
-                className="flex items-center gap-4 p-4 border rounded-lg"
-              >
-                <div className="flex-1 min-w-0">
-                  <h3 className="font-semibold">{page.title}</h3>
-                  <p className="text-sm text-muted-foreground">/{page.key}</p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Modifier ${page.title}`}
-                  onClick={() => setEditing(page)}
-                >
-                  <Pencil className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      {head}
+      <ul className="divide-y border-y">
+        {pages.map((page) => (
+          <li key={page.key}>
+            <Link to={`/admin/pages/${page.key}`} className="flex items-center gap-4 px-2 py-3 hover:bg-muted/50">
+              <span className="h-14 w-14 shrink-0 overflow-hidden rounded bg-muted">
+                {page.hero && <img src={page.hero.url} alt="" className="h-full w-full object-cover" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{known[page.key].name}</span>
+                <span className="block text-sm text-muted-foreground">{known[page.key].about}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
+          </li>
+        ))}
+      </ul>
     </>
-  )
-}
-
-function PageForm({
-  page,
-  onSave,
-  onCancel,
-}: {
-  page: PageWithHero
-  onSave: (data: Partial<PageWithHero> & { hero_media_id?: string | null }) => void
-  onCancel: () => void
-}) {
-  const [title, setTitle] = useState(page.title)
-  const [body, setBody] = useState(page.body_md || '')
-  const [heroId, setHeroId] = useState<string | null>(page.hero_media_id || null)
-  const [hero, setHero] = useState<Media | null>(page.hero || null)
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    onSave({
-      title,
-      body_md: body || null,
-      hero_media_id: heroId,
-    })
-  }
-
-  const handleHeroChange = (mediaId: string | null, media: Media | null) => {
-    setHeroId(mediaId)
-    setHero(media)
-  }
-
-  return (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle>Modifier la page {page.title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid md:grid-cols-[200px_1fr] gap-6">
-            <MediaPicker
-              value={heroId}
-              onChange={handleHeroChange}
-              label="Image principale"
-              preview={hero}
-            />
-            <div className="space-y-2">
-              <Label>Titre</Label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <MarkdownEditor
-            value={body}
-            onChange={setBody}
-            rows={10}
-            label="Contenu"
-          />
-
-          <div className="flex gap-2">
-            <Button type="submit">Enregistrer</Button>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Annuler
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
   )
 }

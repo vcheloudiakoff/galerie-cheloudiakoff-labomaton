@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Navigate, Routes, Route } from 'react-router-dom'
 
 import { NotFound } from '@/components/public/ui'
 import { ScrollToTop } from '@/components/ScrollToTop'
@@ -21,6 +21,7 @@ import { NewsDetail } from '@/pages/public/NewsDetail'
 import { Contact } from '@/pages/public/Contact'
 import { Labomaton } from '@/pages/public/Labomaton'
 import { LabStudio } from '@/pages/public/LabStudio'
+import { LabGuide } from '@/pages/public/LabGuide'
 import { LabCart } from '@/pages/public/LabCart'
 import { LabOrderPage } from '@/pages/public/LabOrder'
 
@@ -58,6 +59,7 @@ function App() {
         <Route path="/actualites/:slug" element={<NewsDetail />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/labomaton" element={<Labomaton />} />
+        <Route path="/labomaton/comment-ca-marche" element={<LabGuide />} />
         <Route path="/labomaton/creer" element={<LabStudio />} />
         <Route path="/labomaton/panier" element={<LabCart />} />
         <Route path="/labomaton/commande/:token" element={<LabOrderPage />} />
@@ -68,17 +70,18 @@ function App() {
       <Route path="/admin/login" element={<Login />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
-        <Route path="artistes" element={<AdminArtists />} />
-        <Route path="oeuvres" element={<AdminArtworks />} />
-        <Route path="editions" element={<AdminEditions />} />
-        <Route path="evenements" element={<AdminEvents />} />
-        <Route path="actualites" element={<AdminPosts />} />
+        <Route path="artistes/:id?" element={<AdminArtists />} />
+        <Route path="oeuvres/:id?" element={<AdminArtworks />} />
+        <Route path="editions/:id?" element={<AdminEditions />} />
+        <Route path="evenements/:id?" element={<AdminEvents />} />
+        <Route path="actualites/:id?" element={<AdminPosts />} />
         <Route path="medias" element={<AdminMedia />} />
-        <Route path="pages" element={<AdminPages />} />
-        <Route path="messages" element={<AdminMessages />} />
-        <Route path="commandes" element={<AdminLabOrders />} />
+        <Route path="pages/:key?" element={<AdminPages />} />
+        <Route path="messages/:id?" element={<AdminMessages />} />
+        <Route path="commandes/:id?" element={<AdminLabOrders />} />
         <Route path="labomaton" element={<AdminLabCatalog />} />
         <Route path="waitlist" element={<AdminWaitlist />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
     </Routes>
     </>

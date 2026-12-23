@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HelmetProvider } from 'react-helmet-async'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import { catalog } from './labCatalog'
@@ -53,6 +53,8 @@ const responses: Record<string, unknown> = {
   '/api/admin/media': [media],
   '/api/admin/pages': [page],
   '/api/admin/messages': [message],
+  '/api/admin/messages/c1/status': { ...message, status: 'read' },
+  '/api/admin/lab/orders/o1/status': { ...labOrder, status: 'confirmed' },
   '/api/admin/waitlist': [{ id: 'l1', email: 'liste@example.com', source: null, created_at: common.created_at }],
 }
 
@@ -67,6 +69,16 @@ beforeEach(() => {
   window.scrollTo = vi.fn() as never
   // Absent de jsdom, requis par les interrupteurs Radix.
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  // Le routeur en crée à chaque navigation ; celui de Node refuse les signaux de jsdom.
+  vi.stubGlobal('Request', class {
+    url: string
+    signal?: AbortSignal
+    method = 'GET'
+    constructor(url: string, init?: { signal?: AbortSignal }) {
+      this.url = String(url)
+      this.signal = init?.signal
+    }
+  })
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = url.split('?')[0]
@@ -92,9 +104,7 @@ function open(path: string, admin = false) {
   if (admin) localStorage.setItem('token', 'jeton')
   return render(
     <HelmetProvider>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] })} />
     </HelmetProvider>
   )
 }
@@ -115,6 +125,7 @@ describe('pages publiques', () => {
     ['/contact', 'Jeudi, vendredi, samedi'],
     ['/labomaton', 'Créer mon tirage'],
     ['/labomaton/creer', 'Choisir une photo'],
+    ['/labomaton/comment-ca-marche', 'Encadrez-la'],
     ['/labomaton/panier', 'Votre panier est vide'],
     ['/labomaton/commande/jeton-suivi', 'LAB-0007'],
     ['/labomaton/commande/inconnu', 'Commande introuvable'],
@@ -220,7 +231,8 @@ describe('admin', () => {
   })
 
   it.each([
-    ['/admin', 'Nouveaux messages'],
+    ['/admin', 'Message de Zoé'],
+    ['/admin', 'Commande de Zoé'],
     ['/admin/artistes', 'Bruno'],
     ['/admin/oeuvres', 'Fébrile'],
     ['/admin/editions', 'Tirage'],
@@ -228,6 +240,12 @@ describe('admin', () => {
     ['/admin/actualites', 'Article test'],
     ['/admin/medias', 'Tous les artistes (1)'],
     ['/admin/pages', 'La Galerie'],
+    ['/admin/pages/galerie', 'Voir sur le site'],
+    ['/admin/artistes/a2', 'Biographie'],
+    ['/admin/oeuvres/plusieurs', 'Ajouter plusieurs œuvres'],
+    ['/admin/oeuvres/inconnue', "Cet élément n'existe plus."],
+    ['/admin/messages/c1', 'Répondre'],
+    ['/admin/commandes/o1', 'Confirmer la commande'],
     ['/admin/messages', 'Zoé'],
     ['/admin/commandes', 'À confirmer'],
     ['/admin/labomaton', 'Ouvert au public'],
@@ -248,55 +266,103 @@ describe('admin', () => {
     expect(body.settings.print_fee_cents).toBe(950)
   })
 
-  it('le tableau de bord compte tous les éléments', async () => {
-    open('/admin', true)
-    await waitFor(() => expect(screen.getAllByRole('link', { name: '2 Artistes' })).toHaveLength(1))
-  })
-
   it.each([
-    ['/admin/artistes', '/api/admin/artists/a1'],
-    ['/admin/oeuvres', '/api/admin/artworks/w1'],
-    ['/admin/editions', '/api/admin/editions/e1'],
-    ['/admin/evenements', '/api/admin/events/v1'],
-    ['/admin/actualites', '/api/admin/posts/p1'],
-  ])('%s : publier, modifier, supprimer', async (path, api) => {
-    vi.stubGlobal('confirm', () => true)
+    ['/admin/artistes', '/api/admin/artists/a1', 'Alice'],
+    ['/admin/oeuvres', '/api/admin/artworks/w1', 'Fébrile'],
+    ['/admin/editions', '/api/admin/editions/e1', 'Tirage'],
+    ['/admin/evenements', '/api/admin/events/v1', 'Expo test'],
+    ['/admin/actualites', '/api/admin/posts/p1', 'Article test'],
+  ])('%s : publier, modifier, supprimer', async (path, api, name) => {
     open(path, true)
-    fireEvent.click((await screen.findAllByText('Publié'))[0])
+    fireEvent.click(await screen.findByRole('switch', { name: `${name} en ligne` }))
     await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'POST', path: `${api}/publish` })))
 
-    fireEvent.click(screen.getAllByLabelText('Modifier')[0])
+    fireEvent.click(screen.getByText(name))
     fireEvent.click(await screen.findByText('Enregistrer'))
     await screen.findByText('Enregistré')
     expect(calls).toContainEqual(expect.objectContaining({ method: 'PUT', path: api }))
 
-    fireEvent.click((await screen.findAllByLabelText('Supprimer'))[0])
+    fireEvent.click(await screen.findByText(name))
+    fireEvent.click(await screen.findByRole('button', { name: 'Supprimer' }))
+    const question = await screen.findByRole('alertdialog')
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    fireEvent.click(within(question).getByText('Supprimer'))
     await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: api })))
+    await waitFor(() => expect(screen.queryByText(name)).toBeNull())
   })
 
   it("n'enregistre jamais les données d'un élément sur un autre", async () => {
     open('/admin/artistes', true)
-    fireEvent.click((await screen.findAllByLabelText('Modifier'))[0])
+    fireEvent.click(await screen.findByText('Alice'))
     await screen.findByDisplayValue('Alice')
-    fireEvent.click(screen.getByText('Annuler'))
-    fireEvent.click((await screen.findAllByLabelText('Modifier'))[1])
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Artistes' }))
+    fireEvent.click(await screen.findByText('Bruno'))
     await screen.findByDisplayValue('Bruno')
     fireEvent.click(screen.getByText('Enregistrer'))
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/admin/artists/a2', body: { name: 'Bruno' } }))
   })
 
   it('un champ vidé est bien effacé', async () => {
-    open('/admin/oeuvres', true)
-    fireEvent.click((await screen.findAllByLabelText('Modifier'))[0])
-    fireEvent.change(await screen.findByDisplayValue('Huile'), { target: { value: '' } })
+    open('/admin/oeuvres/w1', true)
+    fireEvent.change(await screen.findByLabelText('Technique'), { target: { value: '' } })
     fireEvent.click(screen.getByText('Enregistrer'))
-    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ medium: null, year: 2025 }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ medium: null, year: 2025, media_ids: ['m1'] }))
+  })
+
+  it('prévient avant de perdre une saisie', async () => {
+    open('/admin/artistes/a1', true)
+    fireEvent.change(await screen.findByLabelText('Nom'), { target: { value: 'Alicia' } })
+    const leave = () => fireEvent.click(within(screen.getByRole('main')).getByText('Artistes'))
+    leave()
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByText('Annuler'))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    screen.getByDisplayValue('Alicia')
+    leave()
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByText('Quitter sans enregistrer'))
+    await screen.findByText('Bruno')
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+  })
+
+  it("signale une œuvre invisible parce que l'artiste est en brouillon", async () => {
+    responses['/api/admin/artists'] = [{ ...alice, published: false }, bruno]
+    try {
+      open('/admin', true)
+      fireEvent.click(await screen.findByText('1 œuvre incomplète ou invisible'))
+      await screen.findByText("Invisible : l'artiste est en brouillon")
+    } finally {
+      responses['/api/admin/artists'] = [alice, bruno]
+    }
+  })
+
+  it("dit où une image est utilisée avant de la supprimer", async () => {
+    open('/admin/medias', true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Image test' }))
+    await screen.findByText('Portrait de Alice')
+    fireEvent.click(screen.getByText('Supprimer'))
+    const question = await screen.findByRole('alertdialog')
+    expect(question.textContent).toContain('Œuvre « Fébrile »')
+    fireEvent.click(within(question).getByText('Annuler'))
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  })
+
+  it('ouvrir un message le marque comme lu, puis on peut l\'archiver', async () => {
+    open('/admin/messages', true)
+    fireEvent.click(await screen.findByText('Zoé'))
+    const status = (value: string) => expect.objectContaining({ method: 'PUT', path: '/api/admin/messages/c1/status', body: { status: value } })
+    await waitFor(() => expect(calls).toContainEqual(status('read')))
+    fireEvent.click(screen.getByText('Archiver'))
+    await waitFor(() => expect(calls).toContainEqual(status('archived')))
+  })
+
+  it("fait avancer une commande d'une étape", async () => {
+    open('/admin/commandes/o1', true)
+    fireEvent.click(await screen.findByText('Confirmer la commande'))
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'PUT', path: '/api/admin/lab/orders/o1/status', body: { status: 'confirmed' } })))
   })
 
   it("montre l'erreur et garde le formulaire quand l'enregistrement échoue", async () => {
     failing['PUT /api/admin/artists/a1'] = 409
-    open('/admin/artistes', true)
-    fireEvent.click((await screen.findAllByLabelText('Modifier'))[0])
+    open('/admin/artistes/a1', true)
     fireEvent.click(await screen.findByText('Enregistrer'))
     expect((await screen.findByRole('alert')).textContent).toBe('Ce nom est déjà utilisé.')
     screen.getByDisplayValue('Alice')
@@ -307,8 +373,8 @@ describe('admin', () => {
     URL.revokeObjectURL = vi.fn()
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     open('/admin/waitlist', true)
-    fireEvent.click(await screen.findByText('Exporter CSV'))
+    fireEvent.click(await screen.findByText('Exporter'))
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
-    expect(calls.at(-1)).toMatchObject({ path: '/api/admin/waitlist/export', auth: 'Bearer jeton' })
+    expect(calls).toContainEqual(expect.objectContaining({ path: '/api/admin/waitlist/export', auth: 'Bearer jeton' }))
   })
 })

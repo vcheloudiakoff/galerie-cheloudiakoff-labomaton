@@ -1,276 +1,108 @@
-import { useEffect, useState } from 'react'
-import { Helmet } from 'react-helmet-async'
-import { Plus, Search } from 'lucide-react'
+import { X } from 'lucide-react'
 import { adminApi } from '@/api/client'
-import { Button } from '@/components/ui/button'
-import { notify, notifyError } from '@/components/ui/toaster'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { MediaPicker } from '@/components/admin/MediaPicker'
-import { ArtistPicker } from '@/components/admin/ArtistPicker'
+import { Collection } from '@/components/admin/Collection'
+import { ImageField } from '@/components/admin/ImageField'
 import { MarkdownEditor } from '@/components/admin/MarkdownEditor'
-import { formatDateRange, toLocalInput } from '@/lib/utils'
-import { RowActions } from '@/components/admin/RowActions'
-import type { EventWithDetails, Media, ArtistWithPortrait } from '@/types'
+import { Field, Select } from '@/components/admin/ui'
+import { Input } from '@/components/ui/input'
+import { sorted, useList } from '@/hooks/useList'
+import { eventPeriod, formatDateRange, toLocalInput } from '@/lib/utils'
+import type { EventWithDetails } from '@/types'
 
-export function AdminEvents() {
-  const [events, setEvents] = useState<EventWithDetails[]>([])
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
-  const [editing, setEditing] = useState<EventWithDetails | null>(null)
-  const [creating, setCreating] = useState(false)
+const api = {
+  list: () => adminApi.listEvents(),
+  create: adminApi.createEvent,
+  update: adminApi.updateEvent,
+  remove: adminApi.deleteEvent,
+  toggle: adminApi.toggleEventPublish,
+}
+const loadArtists = sorted(() => adminApi.listArtists())
+const periods = { current: 'En ce moment', upcoming: 'À venir', past: 'Passé' }
 
-  const loadEvents = () => {
-    setLoading(true)
-    adminApi.listEvents(search || undefined)
-      .then(setEvents)
-      .catch(notifyError)
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(() => {
-    const timer = setTimeout(loadEvents, 300)
-    return () => clearTimeout(timer)
-  }, [search])
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cet événement ?')) return
-    try {
-      await adminApi.deleteEvent(id)
-      setEvents(events.filter(e => e.id !== id))
-    } catch (error) {
-      notifyError(error)
-    }
-  }
-
-  const handleTogglePublish = async (event: EventWithDetails) => {
-    try {
-      const updated = await adminApi.toggleEventPublish(event.id)
-      setEvents(events.map(e => e.id === updated.id ? { ...e, published: updated.published, published_at: updated.published_at } : e))
-    } catch (error) {
-      notifyError(error)
-    }
-  }
-
-  const handleSave = async (data: Partial<EventWithDetails> & { artist_ids?: string[] }) => {
-    try {
-      if (editing) {
-        await adminApi.updateEvent(editing.id, data)
-      } else {
-        await adminApi.createEvent(data)
-      }
-      setEditing(null)
-      setCreating(false)
-      notify('Enregistré')
-      loadEvents()
-    } catch (error) {
-      notifyError(error)
-    }
-  }
-
+function EventArtists({ artists, value, onChange }: {
+  artists: { id: string; name: string }[]
+  value: { id: string; name: string }[]
+  onChange: (value: { id: string; name: string }[]) => void
+}) {
   return (
-    <>
-      <Helmet>
-        <title>Événements - Admin</title>
-      </Helmet>
-
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <h1 className="text-2xl font-semibold">Événements</h1>
-          <Button onClick={() => { setEditing(null); setCreating(true) }}>
-            <Plus className="h-4 w-4 mr-2" />
-            Nouveau
-          </Button>
-        </div>
-
-        <div className={creating || editing ? 'hidden' : 'relative mb-6'}>
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Rechercher..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-
-        {(creating || editing) && (
-          <EventForm
-            key={editing?.id ?? 'new'}
-            event={editing}
-            onSave={handleSave}
-            onCancel={() => { setEditing(null); setCreating(false) }}
-          />
-        )}
-
-        {creating || editing ? null : loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-          </div>
-        ) : events.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">Aucun événement</p>
-        ) : (
-          <div className="space-y-2">
-            {events.map((event) => (
-              <div
-                key={event.id}
-                className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 border rounded-lg hover:bg-muted/50 transition-colors"
-              >
-                <div
-                  className="flex-1 min-w-0 cursor-pointer"
-                  onClick={() => setEditing(event)}
-                >
-                  <h3 className="font-semibold truncate">{event.title}</h3>
-                  <p className="text-sm text-muted-foreground">
-                    {formatDateRange(event.start_at, event.end_at)}
-                  </p>
-                </div>
-                <RowActions
-                  published={event.published}
-                  href={`/evenements/${event.slug}`}
-                  onToggle={() => handleTogglePublish(event)}
-                  onEdit={() => setEditing(event)}
-                  onDelete={() => handleDelete(event.id)}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </>
+    <div>
+      <Field label="Artistes">
+        <Select
+          className="w-full" value=""
+          onChange={(e) => {
+            const artist = artists.find((a) => a.id === e.target.value)
+            if (artist) onChange([...value, { id: artist.id, name: artist.name }])
+          }}
+        >
+          <option value="">Ajouter un artiste…</option>
+          {artists.filter((a) => !value.some((v) => v.id === a.id)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </Select>
+      </Field>
+      {value.length > 0 && (
+        <ul className="flex flex-wrap gap-2 mt-3">
+          {value.map((a) => (
+            <li key={a.id} className="flex items-center rounded-full bg-muted pl-3 text-sm">
+              {a.name}
+              <button type="button" aria-label={`Retirer ${a.name}`} className="flex h-9 w-9 items-center justify-center" onClick={() => onChange(value.filter((v) => v.id !== a.id))}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
-function EventForm({
-  event,
-  onSave,
-  onCancel,
-}: {
-  event: EventWithDetails | null
-  onSave: (data: Partial<EventWithDetails> & { artist_ids?: string[]; hero_media_id?: string | null }) => void
-  onCancel: () => void
-}) {
-  const [title, setTitle] = useState(event?.title || '')
-  const [startAt, setStartAt] = useState(toLocalInput(event?.start_at))
-  const [endAt, setEndAt] = useState(toLocalInput(event?.end_at))
-  const [location, setLocation] = useState(event?.location || '')
-  const [description, setDescription] = useState(event?.description_md || '')
-  const [published, setPublished] = useState(event?.published || false)
-  const [heroId, setHeroId] = useState<string | null>(event?.hero_media_id || null)
-  const [hero, setHero] = useState<Media | null>(event?.hero || null)
-  const [artistIds, setArtistIds] = useState<string[]>(event?.artists?.map((a) => a.id) || [])
-  const [artistPreviews, setArtistPreviews] = useState<ArtistWithPortrait[]>(event?.artists || [])
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    onSave({
-      title,
-      start_at: new Date(startAt).toISOString(),
-      end_at: endAt ? new Date(endAt).toISOString() : null,
-      location: location || null,
-      description_md: description || null,
-      published,
-      hero_media_id: heroId,
-      artist_ids: artistIds,
-    })
-  }
-
-  const handleHeroChange = (mediaId: string | null, media: Media | null) => {
-    setHeroId(mediaId)
-    setHero(media)
-  }
-
-  const handleArtistsChange = (ids: string[], artists: ArtistWithPortrait[]) => {
-    setArtistIds(ids)
-    setArtistPreviews(artists)
-  }
-
+export function AdminEvents() {
+  const artists = useList(loadArtists) ?? []
   return (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle>{event ? 'Modifier' : 'Nouvel événement'}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid md:grid-cols-[200px_1fr] gap-6">
-            <MediaPicker
-              value={heroId}
-              onChange={handleHeroChange}
-              label="Image principale"
-              preview={hero}
-            />
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Titre *</Label>
-                <Input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Date de début *</Label>
-                  <Input
-                    type="datetime-local"
-                    value={startAt}
-                    onChange={(e) => setStartAt(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Date de fin</Label>
-                  <Input
-                    type="datetime-local"
-                    value={endAt}
-                    onChange={(e) => setEndAt(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Lieu</Label>
-                <Input
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Galerie Cheloudiakoff, Belfort"
-                />
-              </div>
-            </div>
+    <Collection
+      title="Événements" path="/admin/evenements" api={api}
+      words={{ create: 'Nouvel événement', remove: 'Supprimer cet événement', empty: 'Aucun événement pour le moment.' }}
+      name={(e) => e.title}
+      detail={(e) => `${periods[eventPeriod(e)]}, ${formatDateRange(e.start_at, e.end_at).replace(/^./, (c) => c.toLowerCase())}`}
+      image={(e) => e.hero}
+      href={(e) => `/evenements/${e.slug}`}
+      toValues={(e: EventWithDetails | null) => ({
+        title: e?.title ?? '',
+        start: toLocalInput(e?.start_at),
+        end: toLocalInput(e?.end_at),
+        location: e?.location ?? '',
+        description: e?.description_md ?? '',
+        hero: e?.hero ? [e.hero] : [],
+        artists: (e?.artists ?? []).map(({ id, name }) => ({ id, name })),
+        published: e?.published ?? false,
+      })}
+      toPayload={(v) => ({
+        title: v.title.trim(),
+        start_at: new Date(v.start).toISOString(),
+        end_at: v.end ? new Date(v.end).toISOString() : null,
+        location: v.location || null,
+        description_md: v.description || null,
+        hero_media_id: v.hero[0]?.id ?? null,
+        artist_ids: v.artists.map((a) => a.id),
+        published: v.published,
+      })}
+      main={(v, set) => (
+        <>
+          <Field label="Titre"><Input required value={v.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Début"><Input required type="datetime-local" value={v.start} onChange={(e) => set({ start: e.target.value })} /></Field>
+            <Field label="Fin" hint="Sans date de fin, il reste affiché « en ce moment ».">
+              <Input type="datetime-local" min={v.start || undefined} value={v.end} onChange={(e) => set({ end: e.target.value })} />
+            </Field>
           </div>
-
-          <ArtistPicker
-            value={artistIds}
-            onChange={handleArtistsChange}
-            label="Artistes de l'événement"
-            previews={artistPreviews}
-          />
-
-          <MarkdownEditor
-            value={description}
-            onChange={setDescription}
-            rows={6}
-            label="Description"
-          />
-
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={published}
-              onCheckedChange={setPublished}
-            />
-            <Label>Publié</Label>
-          </div>
-
-          <div className="flex gap-2">
-            <Button type="submit">Enregistrer</Button>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Annuler
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+          <MarkdownEditor label="Description" value={v.description} onChange={(description) => set({ description })} />
+        </>
+      )}
+      side={(v, set) => (
+        <>
+          <ImageField label="Image" value={v.hero} onChange={(hero) => set({ hero })} />
+          <EventArtists artists={artists} value={v.artists} onChange={(next) => set({ artists: next })} />
+          <Field label="Lieu"><Input placeholder="Galerie Cheloudiakoff, Belfort" value={v.location} onChange={(e) => set({ location: e.target.value })} /></Field>
+        </>
+      )}
+    />
   )
 }

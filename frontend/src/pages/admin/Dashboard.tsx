@@ -1,51 +1,110 @@
-import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Helmet } from 'react-helmet-async'
+import { ChevronRight, Mail, Package, Plus, TriangleAlert } from 'lucide-react'
 import { adminApi } from '@/api/client'
-import { notifyError } from '@/components/ui/toaster'
+import { Failed, PageHead, Waiting } from '@/components/admin/ui'
+import { Button } from '@/components/ui/button'
+import { useLoad } from '@/hooks/useLoad'
+import { artistWarning, workWarning } from '@/lib/adminChecks'
+import { euros, orderNumber } from '@/lib/lab'
+import { eventPeriod, formatDate, formatDateRange } from '@/lib/utils'
 
-const cards = [
-  { title: 'Artistes', href: '/admin/artistes', load: () => adminApi.listArtists() },
-  { title: 'Œuvres', href: '/admin/oeuvres', load: () => adminApi.listArtworks() },
-  { title: 'Éditions', href: '/admin/editions', load: () => adminApi.listEditions() },
-  { title: 'Événements', href: '/admin/evenements', load: () => adminApi.listEvents() },
-  { title: 'Actualités', href: '/admin/actualites', load: () => adminApi.listPosts() },
-  {
-    title: 'Nouveaux messages',
-    href: '/admin/messages',
-    load: async () => (await adminApi.listMessages()).filter((m) => m.status === 'new'),
-  },
-  {
-    title: 'Commandes à confirmer',
-    href: '/admin/commandes',
-    load: async () => (await adminApi.listLabOrders()).filter((o) => o.status === 'new'),
-  },
-  { title: "Liste d'attente", href: '/admin/waitlist', load: () => adminApi.listWaitlist() },
+async function load() {
+  const [messages, orders, artists, artworks, editions, events] = await Promise.all([
+    adminApi.listMessages(), adminApi.listLabOrders(), adminApi.listArtists(), adminApi.listArtworks(), adminApi.listEditions(), adminApi.listEvents(),
+  ])
+  const works = [...artworks, ...editions]
+  const online = <T extends { published: boolean }>(list: T[], warning: (item: T) => string | undefined) =>
+    list.filter((item) => item.published && warning(item)).length
+  return {
+    messages: messages.filter((m) => m.status === 'new'),
+    orders: orders.filter((o) => o.status === 'new'),
+    event: events.find((e) => e.published && eventPeriod(e) === 'current') ?? events.filter((e) => e.published && eventPeriod(e) === 'upcoming').at(-1),
+    checks: [
+      { count: online(artists, (a) => artistWarning(a, works)), one: 'artiste sans œuvre en ligne', many: 'artistes sans œuvre en ligne', to: '/admin/artistes' },
+      { count: online(artworks, (w) => workWarning(w, artists)), one: 'œuvre incomplète ou invisible', many: 'œuvres incomplètes ou invisibles', to: '/admin/oeuvres' },
+      { count: online(editions, (e) => workWarning(e, artists)), one: 'édition incomplète ou invisible', many: 'éditions incomplètes ou invisibles', to: '/admin/editions' },
+    ].filter((check) => check.count),
+  }
+}
+
+function Row({ to, icon, title, detail }: { to: string; icon: ReactNode; title: string; detail?: string }) {
+  return (
+    <li>
+      <Link to={to} className="flex items-center gap-4 px-2 py-3.5 hover:bg-muted/50 [&>svg]:h-5 [&>svg]:w-5 [&>svg]:shrink-0">
+        {icon}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{title}</span>
+          {detail && <span className="block truncate text-sm text-muted-foreground">{detail}</span>}
+        </span>
+        <ChevronRight className="text-muted-foreground" />
+      </Link>
+    </li>
+  )
+}
+
+const Block = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="mb-10">
+    <h2 className="mb-3 font-semibold">{title}</h2>
+    {children}
+  </section>
+)
+
+const creations = [
+  { label: 'Une œuvre', to: '/admin/oeuvres/nouveau' },
+  { label: 'Un artiste', to: '/admin/artistes/nouveau' },
+  { label: 'Un événement', to: '/admin/evenements/nouveau' },
+  { label: 'Une actualité', to: '/admin/actualites/nouveau' },
 ]
 
 export function Dashboard() {
-  const [counts, setCounts] = useState<number[]>()
-
-  useEffect(() => {
-    Promise.all(cards.map((card) => card.load()))
-      .then((lists) => setCounts(lists.map((list) => list.length)))
-      .catch(notifyError)
-  }, [])
-
+  const { data, loading, retry } = useLoad(load)
   return (
-    <>
-      <Helmet>
-        <title>Tableau de bord - Admin</title>
-      </Helmet>
-      <h1 className="text-2xl font-semibold mb-6">Tableau de bord</h1>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((card, i) => (
-          <Link key={card.href} to={card.href} className="border rounded-md p-4 hover:bg-accent transition-colors">
-            <span className="block text-2xl tabular-nums">{counts ? counts[i] : '–'}</span>
-            <span className="text-sm text-muted-foreground">{card.title}</span>
-          </Link>
-        ))}
-      </div>
-    </>
+    <div className="max-w-3xl">
+      <PageHead title="Accueil" />
+      {loading ? <Waiting /> : !data ? <Failed onRetry={retry} /> : (
+        <>
+          <Block title="À traiter">
+            {!data.orders.length && !data.messages.length ? (
+              <p className="border-y py-6 text-muted-foreground">Rien à traiter, tout est à jour.</p>
+            ) : (
+              <ul className="divide-y border-y">
+                {data.orders.map((o) => (
+                  <Row key={o.id} to={`/admin/commandes/${o.id}`} icon={<Package />} title={`Commande de ${o.name}`} detail={`${orderNumber(o.number)}, ${euros(o.total_cents)}, ${formatDate(o.created_at)}`} />
+                ))}
+                {data.messages.map((m) => (
+                  <Row key={m.id} to={`/admin/messages/${m.id}`} icon={<Mail />} title={`Message de ${m.name}`} detail={m.message} />
+                ))}
+              </ul>
+            )}
+          </Block>
+          <Block title="Ajouter">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {creations.map((c) => <Button key={c.to} asChild variant="outline" className="h-12"><Link to={c.to}><Plus />{c.label}</Link></Button>)}
+            </div>
+          </Block>
+          {data.checks.length > 0 && (
+            <Block title="À vérifier sur le site">
+              <ul className="divide-y border-y">
+                {data.checks.map((c) => (
+                  <Row key={c.to} to={`${c.to}?etat=a-verifier`} icon={<TriangleAlert className="text-amber-700" />} title={`${c.count} ${c.count > 1 ? c.many : c.one}`} />
+                ))}
+              </ul>
+            </Block>
+          )}
+          <Block title={data.event && eventPeriod(data.event) === 'upcoming' ? 'Prochain événement' : 'En ce moment'}>
+            {data.event ? (
+              <Link to={`/admin/evenements/${data.event.id}`} className="flex items-center gap-5 rounded-md hover:bg-muted/50">
+                {data.event.hero && <img src={data.event.hero.url} alt="" className="h-24 w-32 rounded object-cover" />}
+                <span>
+                  <span className="block font-medium">{data.event.title}</span>
+                  <span className="block text-sm text-muted-foreground">{formatDateRange(data.event.start_at, data.event.end_at)}</span>
+                </span>
+              </Link>
+            ) : <p className="text-muted-foreground">Aucun événement en cours ou à venir.</p>}
+          </Block>
+        </>
+      )}
+    </div>
   )
 }

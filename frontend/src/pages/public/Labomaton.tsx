@@ -148,6 +148,9 @@ export function Labomaton() {
           ) : (
             <Waitlist />
           )}
+          <p className="mt-8">
+            <Link to="/labomaton/comment-ca-marche" className="underline underline-offset-4 hover:no-underline">Comment ça marche ?</Link>
+          </p>
         </div>
         <Example catalog={data.catalog} image={data.image} />
       </section>

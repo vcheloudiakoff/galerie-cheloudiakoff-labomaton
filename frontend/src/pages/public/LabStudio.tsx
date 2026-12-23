@@ -481,6 +481,9 @@ function Studio({ catalog }: { catalog: LabCatalog }) {
               <p>Choisissez une photo : nous vous proposons les formats qui lui conviennent, puis vous choisissez le papier et le cadre.</p>
               <p>Pour un beau résultat, prenez le fichier d'origine de votre appareil ou de votre téléphone. Les images reçues par messagerie sont souvent trop compressées.</p>
               <Button onClick={() => input.current?.click()} disabled={opening}>{opening ? 'Ouverture…' : 'Choisir une photo'}</Button>
+              <p>
+                <Link to="/labomaton/comment-ca-marche" className="text-foreground underline underline-offset-4 hover:no-underline">Comment ça marche ?</Link>
+              </p>
             </div>
           )}
         </div>

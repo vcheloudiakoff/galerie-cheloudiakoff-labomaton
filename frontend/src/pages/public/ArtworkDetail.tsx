@@ -1,358 +1,164 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, X, ExternalLink, ZoomIn } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import * as Dialog from '@radix-ui/react-dialog'
+import { ChevronLeft, ExternalLink, X } from 'lucide-react'
 import { ApiError, publicApi } from '@/api/client'
-import { Button } from '@/components/ui/button'
+import { Stage, StageCounter } from '@/components/public/Stage'
 import { LoadError, Loading, NotFound, Seo } from '@/components/public/ui'
+import { Button } from '@/components/ui/button'
 import { useLoad } from '@/hooks/useLoad'
+import { cn } from '@/lib/utils'
 
 export function ArtworkDetail() {
-  const { artistSlug, artworkSlug } = useParams<{ artistSlug: string; artworkSlug: string }>()
+  const { artistSlug = '', artworkSlug } = useParams()
+  const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { data: artist, error, loading, retry } = useLoad(
-    () => publicApi.getArtist(artistSlug!),
-    artistSlug
-  )
-  const artwork = artist?.artworks.find((a) => a.slug === artworkSlug)
-  const [currentImageIndex, setCurrentImageIndex] = useState(0)
-  const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const strip = useRef<HTMLDivElement>(null)
+  const { data: artist, error, loading, retry } = useLoad(() => publicApi.getArtist(artistSlug), artistSlug)
 
-  // Get current artwork index and siblings
-  const artworkIndex = artist?.artworks.findIndex(a => a.slug === artworkSlug) ?? -1
-  const prevArtwork = artworkIndex > 0 ? artist?.artworks[artworkIndex - 1] : null
-  const nextArtwork = artworkIndex < (artist?.artworks.length ?? 0) - 1 ? artist?.artworks[artworkIndex + 1] : null
+  // Toutes les images de l'artiste se suivent ; une œuvre peut en avoir plusieurs.
+  const slides = (artist?.artworks ?? []).flatMap((artwork) => {
+    const images = artwork.media.length ? artwork.media : [undefined]
+    return images.map((media, i) => ({
+      artwork,
+      key: `${artwork.id}-${i}`,
+      url: media?.url,
+      alt: media?.alt || artwork.title,
+      to: `/artistes/${artistSlug}/oeuvres/${artwork.slug}${i ? `?image=${i + 1}` : ''}`,
+    }))
+  })
+  const first = slides.findIndex((s) => s.artwork.slug === artworkSlug)
+  const wanted = first + Math.max(1, Number(params.get('image')) || 1) - 1
+  const index = slides[wanted]?.artwork.slug === artworkSlug ? wanted : first
+  const slide = slides[index]
+  const at = (i: number) => slides[(i + slides.length) % slides.length]
+  const many = slides.length > 1
 
-  // Navigate to previous/next artwork
-  const goToPrevArtwork = useCallback(() => {
-    if (prevArtwork) {
-      navigate(`/artistes/${artistSlug}/oeuvres/${prevArtwork.slug}`)
-    }
-  }, [prevArtwork, artistSlug, navigate])
-
-  const goToNextArtwork = useCallback(() => {
-    if (nextArtwork) {
-      navigate(`/artistes/${artistSlug}/oeuvres/${nextArtwork.slug}`)
-    }
-  }, [nextArtwork, artistSlug, navigate])
-
-  // Keyboard navigation
-  const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (lightboxOpen) {
-      if (e.key === 'Escape') setLightboxOpen(false)
-      // In lightbox: navigate images if multiple, otherwise navigate artworks
-      if (e.key === 'ArrowLeft') {
-        if (artwork && artwork.media.length > 1 && currentImageIndex > 0) {
-          setCurrentImageIndex(i => i - 1)
-        } else {
-          goToPrevArtwork()
-        }
-      }
-      if (e.key === 'ArrowRight') {
-        if (artwork && artwork.media.length > 1 && currentImageIndex < artwork.media.length - 1) {
-          setCurrentImageIndex(i => i + 1)
-        } else {
-          goToNextArtwork()
-        }
-      }
-    } else {
-      if (e.key === 'ArrowLeft') goToPrevArtwork()
-      if (e.key === 'ArrowRight') goToNextArtwork()
-      if (e.key === 'Escape') {
-        navigate(`/artistes/${artistSlug}`)
-      }
-    }
-  }, [lightboxOpen, artwork, currentImageIndex, goToPrevArtwork, goToNextArtwork, artistSlug, navigate])
+  // `replace` : le bouton « retour » ramène à l'artiste, sans repasser par chaque œuvre vue.
+  const step = (direction: 1 | -1) =>
+    navigate(at(index + direction).to, { replace: true, state: { keepScroll: true } })
+  const latestStep = useRef(step)
+  latestStep.current = step
 
   useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleKeyDown])
+    if (!many) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key === 'ArrowLeft') latestStep.current(-1)
+      if (event.key === 'ArrowRight') latestStep.current(1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [many])
 
-  // Reset image index when artwork changes
+  // Images voisines chargées d'avance, et miniature courante ramenée au centre.
+  const neighbours = many && slide ? [at(index + 1).url, at(index - 1).url].join('\n') : ''
   useEffect(() => {
-    setCurrentImageIndex(0)
-  }, [artworkSlug])
+    for (const url of neighbours.split('\n')) if (url) new Image().src = url
+    const list = strip.current
+    const current = list?.querySelector<HTMLElement>('[aria-current]')
+    if (list && current) list.scrollLeft = current.offsetLeft - (list.clientWidth - current.clientWidth) / 2
+  }, [neighbours, slide?.key])
 
   if (loading) return <Loading />
   if (error && !(error instanceof ApiError && error.status === 404)) return <LoadError onRetry={retry} />
-  if (!artist || !artwork) {
+  if (!artist || !slide) {
     return <NotFound title="Œuvre introuvable" to="/artistes" label="Voir les artistes" />
   }
 
-  const currentImage = artwork.media[currentImageIndex]
+  const { artwork } = slide
+  const details = [
+    ['Année', artwork.year],
+    ['Technique', artwork.medium],
+    ['Dimensions', artwork.dimensions],
+    ['Prix', artwork.price_note],
+  ].filter(([, value]) => value)
 
   return (
-    <>
+    <div className="container py-6 md:py-8">
       <Seo
         title={`${artwork.title}, ${artist.name}`}
         description={[artwork.title, artist.name, artwork.medium, artwork.dimensions].filter(Boolean).join(' – ')}
       />
+      <Link
+        to={`/artistes/${artistSlug}`}
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4"
+      >
+        <ChevronLeft className="h-4 w-4" />
+        {artist.name}
+      </Link>
 
-      {/* Lightbox */}
-      {lightboxOpen && currentImage && (
-        <div
-          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center"
-          onClick={() => setLightboxOpen(false)}
-        >
-          {/* Close button */}
-          <button
-            className="absolute top-4 right-4 text-white/80 hover:text-white p-2 z-10"
-            onClick={() => setLightboxOpen(false)}
-            aria-label="Fermer"
-          >
-            <X className="h-8 w-8" />
-          </button>
-
-          {/* Artwork info in lightbox */}
-          <div className="absolute top-4 left-4 text-white/90 z-10">
-            <h2 className="text-lg font-semibold">{artwork.title}</h2>
-            <p className="text-sm text-white/70">{artist?.name}</p>
-            <p className="text-xs text-white/50 mt-1">
-              {artworkIndex + 1} / {artist?.artworks.length}
-            </p>
-          </div>
-
-          {/* Left navigation - previous artwork or previous image */}
-          <button
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-white/60 hover:text-white p-3 rounded-full hover:bg-white/10 transition-colors z-10"
-            aria-label="Précédent"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (artwork.media.length > 1 && currentImageIndex > 0) {
-                setCurrentImageIndex(i => i - 1)
-              } else if (prevArtwork) {
-                goToPrevArtwork()
-              }
-            }}
-            disabled={artwork.media.length <= 1 && !prevArtwork}
-            style={{ opacity: (artwork.media.length <= 1 && !prevArtwork) ? 0.2 : 1 }}
-          >
-            <ChevronLeft className="h-12 w-12" />
-          </button>
-
-          {/* Main image */}
-          <img
-            src={currentImage.url}
-            alt={currentImage.alt || artwork.title}
-            className="max-h-[85vh] max-w-[80vw] object-contain"
-            onClick={(e) => e.stopPropagation()}
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_17rem] gap-6 lg:gap-12">
+        <div className="min-w-0">
+          <Stage
+            slide={slide}
+            onStep={many ? step : undefined}
+            onOpen={() => setFullscreen(true)}
+            className="h-[60vh] lg:h-[calc(100vh-17.5rem)] lg:min-h-[420px]"
           />
-
-          {/* Right navigation - next image or next artwork */}
-          <button
-            className="absolute right-4 top-1/2 -translate-y-1/2 text-white/60 hover:text-white p-3 rounded-full hover:bg-white/10 transition-colors z-10"
-            aria-label="Suivant"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (artwork.media.length > 1 && currentImageIndex < artwork.media.length - 1) {
-                setCurrentImageIndex(i => i + 1)
-              } else if (nextArtwork) {
-                goToNextArtwork()
-              }
-            }}
-            disabled={artwork.media.length <= 1 && !nextArtwork}
-            style={{ opacity: (artwork.media.length <= 1 && !nextArtwork) ? 0.2 : 1 }}
-          >
-            <ChevronRight className="h-12 w-12" />
-          </button>
-
-          {/* Bottom info - image counter if multiple images */}
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-4 z-10">
-            {artwork.media.length > 1 && (
-              <div className="text-white/80 text-sm bg-black/50 px-3 py-1 rounded-full">
-                Image {currentImageIndex + 1} / {artwork.media.length}
-              </div>
-            )}
-            {/* Thumbnails in lightbox */}
-            {artwork.media.length > 1 && (
-              <div className="flex gap-2">
-                {artwork.media.map((m, i) => (
-                  <button
-                    key={m.id}
-                    onClick={(e) => { e.stopPropagation(); setCurrentImageIndex(i) }}
-                    className={`w-12 h-12 rounded overflow-hidden border-2 transition-all ${
-                      i === currentImageIndex
-                        ? 'border-white'
-                        : 'border-transparent opacity-60 hover:opacity-100'
-                    }`}
+          {many && (
+            <>
+              <div className="mt-2 sm:mt-4"><StageCounter index={index} count={slides.length} onStep={step} /></div>
+              <div ref={strip} className="relative flex gap-2 overflow-x-auto mt-2 sm:mt-4 p-1">
+                {slides.map((s, i) => (
+                  <Link
+                    key={s.key} to={s.to} replace state={{ keepScroll: true }}
+                    aria-label={s.artwork.title} aria-current={i === index || undefined}
+                    className={cn(
+                      'h-16 w-16 shrink-0 bg-muted transition-opacity first:ml-auto last:mr-auto',
+                      i === index ? 'ring-1 ring-offset-2 ring-foreground' : 'opacity-55 hover:opacity-100'
+                    )}
                   >
-                    <img
-                      src={m.url}
-                      alt=""
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
+                    {s.url && <img src={s.url} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                  </Link>
                 ))}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
-      )}
 
-      <section className="py-8">
-        <div className="container">
-          {/* Navigation header */}
-          <div className="flex items-center justify-between mb-6">
-            <Link
-              to={`/artistes/${artistSlug}`}
-              className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span>{artist.name}</span>
-            </Link>
-
-            <div className="flex items-center gap-2">
-              {prevArtwork && (
-                <Button variant="ghost" size="sm" asChild>
-                  <Link to={`/artistes/${artistSlug}/oeuvres/${prevArtwork.slug}`}>
-                    <ChevronLeft className="h-4 w-4 mr-1" />
-                    Précédent
-                  </Link>
-                </Button>
-              )}
-              <span className="text-sm text-muted-foreground">
-                {artworkIndex + 1} / {artist.artworks.length}
-              </span>
-              {nextArtwork && (
-                <Button variant="ghost" size="sm" asChild>
-                  <Link to={`/artistes/${artistSlug}/oeuvres/${nextArtwork.slug}`}>
-                    Suivant
-                    <ChevronRight className="h-4 w-4 ml-1" />
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid lg:grid-cols-3 gap-8">
-            {/* Main Image */}
-            <div className="lg:col-span-2">
-              {currentImage ? (
-                <div
-                  className="relative group cursor-zoom-in"
-                  onClick={() => setLightboxOpen(true)}
-                >
-                  <img
-                    src={currentImage.url}
-                    alt={currentImage.alt || artwork.title}
-                    className="mx-auto max-h-[80vh] max-w-full"
-                  />
-                  <div className="absolute inset-0 bg-black/0 flex items-center justify-center">
-                    <ZoomIn className="h-12 w-12 text-white opacity-0 group-hover:opacity-70 drop-shadow transition-opacity" />
-                  </div>
-                </div>
-              ) : (
-                <div className="aspect-[4/3] bg-muted  flex items-center justify-center">
-                  <span className="text-muted-foreground">Pas d'image</span>
-                </div>
-              )}
-
-              {/* Thumbnails */}
-              {artwork.media.length > 1 && (
-                <div className="flex gap-2 mt-4 overflow-x-auto pb-2">
-                  {artwork.media.map((m, i) => (
-                    <button
-                      key={m.id}
-                      onClick={() => setCurrentImageIndex(i)}
-                      className={`flex-shrink-0 w-20 h-20  overflow-hidden border-2 transition-all ${
-                        i === currentImageIndex
-                          ? 'border-primary ring-2 ring-primary ring-offset-2'
-                          : 'border-transparent hover:border-muted-foreground/50'
-                      }`}
-                    >
-                      <img
-                        src={m.url}
-                        alt={m.alt || `Image ${i + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Artwork Info */}
-            <div>
-              <h1 className="font-serif text-3xl mb-2">{artwork.title}</h1>
-              <Link
-                to={`/artistes/${artistSlug}`}
-                className="text-lg text-muted-foreground hover:text-primary transition-colors"
-              >
-                {artist.name}
-              </Link>
-
-              <div className="mt-6 space-y-3">
-                {artwork.year && (
-                  <div>
-                    <span className="text-sm text-muted-foreground">Année</span>
-                    <p>{artwork.year}</p>
-                  </div>
-                )}
-                {artwork.medium && (
-                  <div>
-                    <span className="text-sm text-muted-foreground">Technique</span>
-                    <p>{artwork.medium}</p>
-                  </div>
-                )}
-                {artwork.dimensions && (
-                  <div>
-                    <span className="text-sm text-muted-foreground">Dimensions</span>
-                    <p>{artwork.dimensions}</p>
-                  </div>
-                )}
-                {artwork.price_note && (
-                  <div>
-                    <span className="text-sm text-muted-foreground">Prix</span>
-                    <p>{artwork.price_note}</p>
-                  </div>
-                )}
+        <div className="lg:pt-6">
+          <h1 className="font-serif text-3xl mb-1">{artwork.title}</h1>
+          <Link to={`/artistes/${artistSlug}`} className="text-lg text-muted-foreground hover:text-foreground">
+            {artist.name}
+          </Link>
+          <dl className="mt-6 space-y-3">
+            {details.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd>{value}</dd>
               </div>
-
-              {artwork.artsper_url && (
-                <div className="mt-8">
-                  <Button asChild className="w-full">
-                    <a href={artwork.artsper_url} target="_blank" rel="noopener noreferrer">
-                      Voir sur Artsper
-                      <ExternalLink className="ml-2 h-4 w-4" />
-                    </a>
-                  </Button>
-                </div>
-              )}
-
-              {/* Quick navigation to other artworks */}
-              {artist.artworks.length > 1 && (
-                <div className="mt-8 pt-8 border-t">
-                  <h3 className="text-sm font-medium text-muted-foreground mb-4">
-                    Autres œuvres de {artist.name}
-                  </h3>
-                  <div className="grid grid-cols-3 gap-2">
-                    {artist.artworks
-                      .filter(a => a.id !== artwork.id)
-                      .slice(0, 6)
-                      .map((a) => (
-                        <Link
-                          key={a.id}
-                          to={`/artistes/${artistSlug}/oeuvres/${a.slug}`}
-                          className="aspect-square overflow-hidden hover:opacity-80 transition-opacity"
-                        >
-                          {a.media[0] ? (
-                            <img
-                              src={a.media[0].url}
-                              alt={a.title}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full bg-muted" />
-                          )}
-                        </Link>
-                      ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+            ))}
+          </dl>
+          {artwork.artsper_url && (
+            <Button asChild className="mt-8 w-full">
+              <a href={artwork.artsper_url} target="_blank" rel="noopener noreferrer">
+                Voir sur Artsper
+                <ExternalLink className="ml-2 h-4 w-4" />
+              </a>
+            </Button>
+          )}
         </div>
-      </section>
-    </>
+      </div>
+
+      <Dialog.Root open={fullscreen} onOpenChange={setFullscreen}>
+        <Dialog.Portal>
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed inset-0 z-50 bg-background flex flex-col p-4 sm:p-6 focus:outline-none animate-in fade-in duration-200"
+          >
+            <Dialog.Close aria-label="Fermer" className="self-end h-11 w-11 flex items-center justify-center shrink-0">
+              <X className="h-7 w-7" strokeWidth={1.25} />
+            </Dialog.Close>
+            <Stage slide={slide} onStep={many ? step : undefined} className="flex-1 min-h-0" />
+            <div className="shrink-0 pt-4 text-center">
+              <Dialog.Title className="font-medium">{artwork.title}</Dialog.Title>
+              {many && <StageCounter index={index} count={slides.length} onStep={step} />}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
   )
 }

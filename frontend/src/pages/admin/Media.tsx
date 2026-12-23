@@ -1,351 +1,166 @@
-import { useEffect, useState, useRef, useMemo } from 'react'
-import { Helmet } from 'react-helmet-async'
-import { Plus, Trash2, Upload, Search, User } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { adminApi } from '@/api/client'
+import { ask } from '@/components/admin/Confirm'
+import { artistsOf, DropZone, matches, UploadButton, useUpload } from '@/components/admin/ImageField'
+import { Field, Nothing, PageHead, SearchInput, Select, Waiting } from '@/components/admin/ui'
 import { Button } from '@/components/ui/button'
-import { notify, notifyError } from '@/components/ui/toaster'
+import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Card, CardContent } from '@/components/ui/card'
-import type { Media, ArtistWithPortrait } from '@/types'
+import { notify, notifyError } from '@/components/ui/toaster'
+import { sorted, useList } from '@/hooks/useList'
+import type { Media } from '@/types'
 
-type SortOption = 'date_desc' | 'date_asc' | 'name_asc' | 'name_desc'
+type Use = { id: string; label: string; to: string }
 
+/** Tous les endroits où une image est utilisée. */
+async function loadUses(): Promise<Use[]> {
+  const [artists, artworks, editions, events, posts, pages] = await Promise.all([
+    adminApi.listArtists(), adminApi.listArtworks(), adminApi.listEditions(), adminApi.listEvents(), adminApi.listPosts(), adminApi.listPages(),
+  ])
+  const one = (media: { id: string } | null, label: string, to: string) => (media ? [{ id: media.id, label, to }] : [])
+  return [
+    ...artists.flatMap((a) => one(a.portrait, `Portrait de ${a.name}`, `/admin/artistes/${a.id}`)),
+    ...artworks.flatMap((w) => w.media.map((m) => ({ id: m.id, label: `Œuvre « ${w.title} »`, to: `/admin/oeuvres/${w.id}` }))),
+    ...editions.flatMap((e) => e.media.map((m) => ({ id: m.id, label: `Édition « ${e.title} »`, to: `/admin/editions/${e.id}` }))),
+    ...events.flatMap((e) => one(e.hero, `Événement « ${e.title} »`, `/admin/evenements/${e.id}`)),
+    ...posts.flatMap((p) => one(p.hero, `Actualité « ${p.title} »`, `/admin/actualites/${p.id}`)),
+    ...pages.flatMap((p) => one(p.hero, `Page ${p.title}`, `/admin/pages/${p.key}`)),
+  ]
+}
+const loadArtists = sorted(() => adminApi.listArtists())
 
-export function AdminMedia() {
-  const [media, setMedia] = useState<Media[]>([])
-  const [artists, setArtists] = useState<ArtistWithPortrait[]>([])
-  const [loading, setLoading] = useState(true)
-  const [uploading, setUploading] = useState(false)
-  const [sortBy, setSortBy] = useState<SortOption>('date_desc')
-  const [artistFilter, setArtistFilter] = useState<string>('')
-  const [uploadArtistId, setUploadArtistId] = useState<string>('')
-  const [search, setSearch] = useState('')
-  const [dragOver, setDragOver] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const dropZoneRef = useRef<HTMLDivElement>(null)
+function Details({ media, uses, artists, onClose, onChange, onDelete }: {
+  media: Media
+  uses: Use[] | undefined
+  artists: { id: string; name: string }[]
+  onClose: () => void
+  onChange: (media: Media) => void
+  onDelete: () => void
+}) {
+  const [alt, setAlt] = useState(media.alt ?? '')
+  const [artist, setArtist] = useState(media.artist_id ?? '')
+  const [busy, setBusy] = useState(false)
 
-  const loadData = () => {
-    setLoading(true)
-    Promise.all([
-      adminApi.listMedia(1, 500),
-      adminApi.listArtists(undefined, 1, 100),
-    ])
-      .then(([mediaData, artistsData]) => {
-        setMedia(mediaData)
-        setArtists(artistsData)
-      })
-      .catch(notifyError)
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(() => {
-    loadData()
-  }, [])
-
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files || files.length === 0) return
-
-    setUploading(true)
+  const save = async () => {
+    setBusy(true)
     try {
-      for (const file of Array.from(files)) {
-        const uploaded = await adminApi.uploadMedia(file, undefined, undefined, undefined, uploadArtistId || undefined)
-        setMedia((prev) => [uploaded, ...prev])
-      }
-      // Auto-filter to show uploaded images
-      if (uploadArtistId) {
-        setArtistFilter(uploadArtistId)
-      }
-    } catch (error) {
-      notifyError(error)
-    } finally {
-      setUploading(false)
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ''
-      }
-    }
-  }
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer ce média ?')) return
-    try {
-      await adminApi.deleteMedia(id)
-      setMedia(media.filter((m) => m.id !== id))
-    } catch (error) {
-      notifyError(error)
-    }
-  }
-
-  const handleUpdateAlt = async (id: string, alt: string) => {
-    if (alt === (media.find((m) => m.id === id)?.alt ?? '')) return
-    try {
-      const updated = await adminApi.updateMedia(id, { alt })
-      setMedia((list) => list.map((m) => (m.id === id ? { ...m, ...updated } : m)))
+      const updated = await adminApi.updateMedia(media.id, { alt, artist_id: artist || undefined })
+      onChange({ ...media, ...updated, artist_name: artists.find((a) => a.id === artist)?.name ?? null })
       notify('Enregistré')
+      onClose()
     } catch (error) {
       notifyError(error)
+      setBusy(false)
     }
   }
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragOver(true)
-  }
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragOver(false)
-  }
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragOver(false)
-
-    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'))
-    if (files.length === 0) return
-
-    setUploading(true)
+  const remove = async () => {
+    const text = uses?.length
+      ? `Elle est utilisée ici, et en disparaîtra :\n${uses.map((u) => `• ${u.label}`).join('\n')}`
+      : 'Cette action est définitive.'
+    if (!(await ask({ title: 'Supprimer cette image ?', text, action: 'Supprimer' }))) return
     try {
-      for (const file of files) {
-        const uploaded = await adminApi.uploadMedia(file, undefined, undefined, undefined, uploadArtistId || undefined)
-        setMedia((prev) => [uploaded, ...prev])
-      }
-      // Auto-filter to show uploaded images
-      if (uploadArtistId) {
-        setArtistFilter(uploadArtistId)
-      }
+      await adminApi.deleteMedia(media.id)
+      onDelete()
     } catch (error) {
       notifyError(error)
-    } finally {
-      setUploading(false)
     }
   }
-
-  const filteredAndSortedMedia = useMemo(() => {
-    let result = [...media]
-
-    // Filter by artist
-    if (artistFilter) {
-      result = result.filter(m => m.artist_id === artistFilter)
-    }
-
-    // Filter by search
-    if (search) {
-      const searchLower = search.toLowerCase()
-      result = result.filter(m =>
-        m.filename.toLowerCase().includes(searchLower) ||
-        m.alt?.toLowerCase().includes(searchLower) ||
-        m.artist_name?.toLowerCase().includes(searchLower)
-      )
-    }
-
-    // Sort
-    result.sort((a, b) => {
-      switch (sortBy) {
-        case 'date_desc':
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        case 'date_asc':
-          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-        case 'name_asc':
-          return a.filename.localeCompare(b.filename)
-        case 'name_desc':
-          return b.filename.localeCompare(a.filename)
-        default:
-          return 0
-      }
-    })
-
-    return result
-  }, [media, sortBy, artistFilter, search])
-
-  // Count media per artist
-  const artistMediaCounts = useMemo(() => {
-    const counts: Record<string, number> = {}
-    for (const m of media) {
-      if (m.artist_id) {
-        counts[m.artist_id] = (counts[m.artist_id] || 0) + 1
-      }
-    }
-    return counts
-  }, [media])
-
-  // Get artists that have media
-  const artistsWithMedia = useMemo(() => {
-    return artists.filter(a => artistMediaCounts[a.id] > 0)
-  }, [artists, artistMediaCounts])
 
   return (
-    <>
-      <Helmet>
-        <title>Médias - Admin</title>
-      </Helmet>
-
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <h1 className="text-2xl font-semibold">Médias</h1>
-          <div>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleUpload}
-              accept="image/*"
-              multiple
-              className="hidden"
-            />
-            <Button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-            >
-              {uploading ? (
-                'Envoi…'
-              ) : (
-                <>
-                  <Upload className="h-4 w-4 mr-2" />
-                  Importer
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-
-        {/* Upload zone with artist selection */}
-        <div className="mb-6 border rounded-lg p-4 bg-muted/30">
-          <div className="flex items-center gap-4 mb-3">
-            <User className="h-4 w-4 text-muted-foreground" />
-            <span className="text-sm font-medium">Assigner à un artiste</span>
-            <select
-              value={uploadArtistId}
-              onChange={(e) => setUploadArtistId(e.target.value)}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm flex-1 max-w-xs"
-            >
-              <option value="">Sans artiste</option>
-              {artists.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-          </div>
-          <div
-            ref={dropZoneRef}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
-              dragOver
-                ? 'border-primary bg-primary/5'
-                : 'border-muted-foreground/25 hover:border-muted-foreground/50'
-            }`}
-          >
-            <Upload className={`h-8 w-8 mx-auto mb-2 ${dragOver ? 'text-primary' : 'text-muted-foreground'}`} />
-            <p className={`text-sm ${dragOver ? 'text-primary' : 'text-muted-foreground'}`}>
-              {uploading ? 'Envoi en cours…' : 'Glissez-déposez des images ici'}
-            </p>
-            {uploadArtistId && (
-              <p className="text-xs text-primary mt-2">
-                Les images seront assignées à : {artists.find(a => a.id === uploadArtistId)?.name}
-              </p>
+    <Dialog
+      title="Image" onClose={onClose}
+      footer={
+        <>
+          {/* Sans la liste des usages, on ne pourrait pas prévenir de ce qui va disparaître. */}
+          <Button variant="ghost" className="mr-auto text-red-700 hover:text-red-700" disabled={!uses} onClick={remove}>Supprimer</Button>
+          <Button disabled={busy} onClick={save}>Enregistrer</Button>
+        </>
+      }
+    >
+      <div className="grid sm:grid-cols-2 gap-6">
+        <img src={media.url} alt="" className="max-h-[50vh] w-full bg-muted object-contain" />
+        <div className="space-y-5">
+          <Field label="Description" hint="Lue aux personnes malvoyantes et par les moteurs de recherche.">
+            <Input value={alt} onChange={(e) => setAlt(e.target.value)} />
+          </Field>
+          <Field label="Artiste">
+            <Select className="w-full" value={artist} onChange={(e) => setArtist(e.target.value)}>
+              {!media.artist_id && <option value="">Aucun</option>}
+              {artists.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </Select>
+          </Field>
+          <div className="text-sm">
+            <p className="font-medium mb-1.5">Utilisée dans</p>
+            {!uses ? <p className="text-muted-foreground">Recherche…</p> : !uses.length ? <p className="text-muted-foreground">Nulle part pour le moment</p> : (
+              <ul className="space-y-1">
+                {uses.map((u, i) => <li key={i}><Link className="underline underline-offset-4" to={u.to}>{u.label}</Link></li>)}
+              </ul>
             )}
           </div>
         </div>
-
-        {/* Search and sort */}
-        <div className="flex flex-col sm:flex-row gap-4 mb-6">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Rechercher par nom ou texte alternatif..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-          <select
-            value={artistFilter}
-            onChange={(e) => setArtistFilter(e.target.value)}
-            aria-label="Filtrer par artiste"
-            className="h-10 rounded-md border border-input bg-background px-3"
-          >
-            <option value="">Tous les artistes ({media.length})</option>
-            {artistsWithMedia.map((a) => (
-              <option key={a.id} value={a.id}>{a.name} ({artistMediaCounts[a.id]})</option>
-            ))}
-          </select>
-            <select
-              aria-label="Trier"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="h-10 rounded-md border border-input bg-background px-3 min-w-[180px]"
-            >
-              <option value="date_desc">Plus récents</option>
-              <option value="date_asc">Plus anciens</option>
-              <option value="name_asc">Nom A-Z</option>
-              <option value="name_desc">Nom Z-A</option>
-            </select>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-          </div>
-        ) : media.length === 0 ? (
-          <Card>
-            <CardContent className="py-12 text-center">
-              <p className="text-muted-foreground mb-4">Aucun média</p>
-              <Button
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Plus className="h-4 w-4 mr-2" />
-                Ajouter des images
-              </Button>
-            </CardContent>
-          </Card>
-        ) : filteredAndSortedMedia.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">
-            Aucun résultat{search && ` pour "${search}"`}{artistFilter && ` pour cet artiste`}
-          </p>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
-            {filteredAndSortedMedia.map((item) => (
-              <Card key={item.id} className="overflow-hidden">
-                <div className="aspect-square bg-muted relative">
-                  <img
-                    src={item.url}
-                    alt={item.alt || item.filename}
-                    className="w-full h-full object-cover"
-                  />
-                  {item.artist_name && (
-                    <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs px-2 py-1 truncate">
-                      {item.artist_name}
-                    </div>
-                  )}
-                </div>
-                <CardContent className="p-3">
-                  <Input
-                    placeholder="Texte alternatif"
-                    defaultValue={item.alt || ''}
-                    onBlur={(e) => handleUpdateAlt(item.id, e.target.value)}
-                    className="text-sm mb-2"
-                  />
-                  <div className="flex justify-end">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      aria-label="Supprimer"
-                      onClick={() => handleDelete(item.id)}
-                    >
-                      <Trash2 className="h-4 w-4 " />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
       </div>
-    </>
+    </Dialog>
+  )
+}
+
+export function AdminMedia() {
+  const [media, setMedia] = useState<Media[]>()
+  const [query, setQuery] = useState('')
+  const [artist, setArtist] = useState('')
+  const [unused, setUnused] = useState(false)
+  const [open, setOpen] = useState<Media>()
+  const uses = useList(loadUses)
+  const artists = useList(loadArtists) ?? []
+
+  useEffect(() => {
+    adminApi.listMedia().then(setMedia).catch((error) => {
+      notifyError(error)
+      setMedia([])
+    })
+  }, [])
+
+  // Avec un artiste choisi, les nouvelles images lui sont rattachées.
+  const { uploading, upload } = useUpload(artist, (added) => {
+    setMedia((list) => [...added, ...(list ?? [])])
+    notify(`${added.length} image${added.length > 1 ? 's' : ''} ajoutée${added.length > 1 ? 's' : ''}`)
+  })
+  const used = useMemo(() => new Set(uses?.map((u) => u.id)), [uses])
+  const shown = (media ?? []).filter((m) => matches(m, query, artist) && (!unused || !used.has(m.id)))
+
+  return (
+    <DropZone onFiles={upload} className="min-h-[70vh]">
+      <PageHead title="Images"><UploadButton uploading={uploading} onFiles={upload} /></PageHead>
+      <div className="flex flex-wrap items-center gap-2 mb-6">
+        <SearchInput value={query} onChange={setQuery} />
+        <Select aria-label="Filtrer par artiste" className="max-w-full" value={artist} onChange={(e) => setArtist(e.target.value)}>
+          <option value="">Tous les artistes ({media?.length ?? 0})</option>
+          {artistsOf(media ?? []).map((a) => <option key={a.id} value={a.id}>{a.name} ({media!.filter((m) => m.artist_id === a.id).length})</option>)}
+        </Select>
+        <label className="flex h-10 items-center gap-2 px-2 text-sm">
+          <input type="checkbox" className="h-4 w-4 accent-black" disabled={!uses} checked={unused} onChange={(e) => setUnused(e.target.checked)} />
+          Non utilisées
+        </label>
+      </div>
+      {!media ? <Waiting /> : !shown.length ? <Nothing>{media.length ? 'Aucun résultat.' : 'Aucune image. Déposez-en ici pour commencer.'}</Nothing> : (
+        <div className="grid grid-cols-3 md:grid-cols-5 xl:grid-cols-6 gap-3">
+          {shown.map((m) => (
+            <button key={m.id} type="button" aria-label={m.alt || m.filename} title={m.alt ?? undefined} onClick={() => setOpen(m)} className="aspect-square overflow-hidden rounded bg-muted">
+              <img src={m.url} alt="" loading="lazy" className="h-full w-full object-cover transition-opacity hover:opacity-80" />
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <Details
+          key={open.id} media={open} uses={uses?.filter((u) => u.id === open.id)} artists={artists} onClose={() => setOpen(undefined)}
+          onChange={(next) => setMedia((list) => list?.map((m) => (m.id === next.id ? next : m)))}
+          onDelete={() => {
+            setMedia((list) => list?.filter((m) => m.id !== open.id))
+            setOpen(undefined)
+          }}
+        />
+      )}
+    </DropZone>
   )
 }
